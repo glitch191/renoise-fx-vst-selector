@@ -62,6 +62,16 @@ function M.index_taxonomy(taxonomy)
   return index
 end
 
+-- The category a name stands for: itself, or the group it is an alias of
+-- (taxonomy.aliases maps finer catalog categories to the shown groups).
+function M.canonical(taxonomy, name)
+  if type(name) ~= "string" then
+    return name
+  end
+  local aliases = taxonomy.aliases or {}
+  return aliases[name] or name
+end
+
 --------------------------------------------------------------------------------
 -- Catalog
 
@@ -307,9 +317,9 @@ function M.resolve(plugins, catalog_index, user, taxonomy, keywords)
       end
     end
 
-    local category = pick("category", "")
+    local category = M.canonical(taxonomy, pick("category", ""))
     local sub = pick("sub", "")
-    local secondary = pick("secondary", "")
+    local secondary = M.canonical(taxonomy, pick("secondary", ""))
     if not tax.categories[category] then
       category, sub = taxonomy.uncategorized, ""
     elseif not tax.categories[category][sub] then

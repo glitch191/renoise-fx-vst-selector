@@ -1,46 +1,69 @@
 --[[
   taxonomy.lua
 
-  The categories, sub-categories and need tags used by the catalog, the
-  context menu and the browser. Edit this file to change them.
+  The categories, sub-categories and need tags used by the context menu and
+  the browser. Edit this file to change them.
 
   Rules:
     - names must not contain ":" (it separates menu levels);
-    - every category, sub-category and tag used in data/catalog.lua must
-      exist here (tests/run.lua checks it);
+    - every category used in data/catalog.lua, data/catalog_vendors.lua and
+      data/keywords.lua must be a category below, or an alias of one
+      (tests/run.lua checks it);
     - a plugin has one primary category, an optional secondary category
       and any number of need tags;
-    - the list is flat on purpose: "Compressor" or "De-esser" are categories
-      of their own. A category can still declare sub-categories in "subs"
-      (the tool supports them), but none is used here.
+    - a category can declare sub-categories in "subs" (the tool supports
+      them), but none is used here.
+
+  aliases: the catalog and the keyword rules describe plugins with finer
+  categories ("Compressor", "Chorus"...). Each one is shown in the group
+  it maps to. The same mapping converts categories chosen by the user with
+  an earlier version of the tool. To split a group again, add the finer
+  category to "categories" and remove its alias.
 ]]
 
 return {
   categories = {
-    { name = "EQ", subs = {} },
-    { name = "Compressor", subs = {} },
-    { name = "Limiter", subs = {} },
-    { name = "Gate and Expander", subs = {} },
-    { name = "Transient Shaper", subs = {} },
-    { name = "De-esser", subs = {} },
-    { name = "Saturation and Distortion", subs = {} },
-    { name = "Chorus", subs = {} },
-    { name = "Flanger", subs = {} },
-    { name = "Phaser", subs = {} },
-    { name = "Tremolo and Vibrato", subs = {} },
-    { name = "Ensemble", subs = {} },
+    { name = "Creative and Sound Design", subs = {} },
+    { name = "Delay and Reverb", subs = {} },
+    { name = "Dynamics and Drive", subs = {} },
+    { name = "EQ and Stereo", subs = {} },
+    { name = "Filter and Lo-fi", subs = {} },
+    { name = "Mix Bus and Mastering", subs = {} },
     { name = "Modulation", subs = {} },
-    { name = "Delay and Echo", subs = {} },
-    { name = "Reverb and Space", subs = {} },
-    { name = "Filter", subs = {} },
-    { name = "Stereo and Imaging", subs = {} },
-    { name = "Pitch, Granular and Glitch", subs = {} },
-    { name = "Lo-fi, Tape and Vintage", subs = {} },
-    { name = "Channel Strip and Console", subs = {} },
-    { name = "Mastering", subs = {} },
-    { name = "Metering and Analysis", subs = {} },
-    { name = "Utility", subs = {} },
-    { name = "Creative Multi-FX", subs = {} },
+    { name = "Utility and Metering", subs = {} },
+  },
+
+  aliases = {
+    ["Pitch, Granular and Glitch"] = "Creative and Sound Design",
+    ["Creative Multi-FX"] = "Creative and Sound Design",
+
+    ["Delay and Echo"] = "Delay and Reverb",
+    ["Reverb and Space"] = "Delay and Reverb",
+
+    ["Compressor"] = "Dynamics and Drive",
+    ["Limiter"] = "Dynamics and Drive",
+    ["Gate and Expander"] = "Dynamics and Drive",
+    ["Transient Shaper"] = "Dynamics and Drive",
+    ["De-esser"] = "Dynamics and Drive",
+    ["Saturation and Distortion"] = "Dynamics and Drive",
+
+    ["EQ"] = "EQ and Stereo",
+    ["Stereo and Imaging"] = "EQ and Stereo",
+
+    ["Filter"] = "Filter and Lo-fi",
+    ["Lo-fi, Tape and Vintage"] = "Filter and Lo-fi",
+
+    ["Channel Strip and Console"] = "Mix Bus and Mastering",
+    ["Mastering"] = "Mix Bus and Mastering",
+
+    ["Chorus"] = "Modulation",
+    ["Flanger"] = "Modulation",
+    ["Phaser"] = "Modulation",
+    ["Tremolo and Vibrato"] = "Modulation",
+    ["Ensemble"] = "Modulation",
+
+    ["Utility"] = "Utility and Metering",
+    ["Metering and Analysis"] = "Utility and Metering",
   },
 
   -- Plugins without a valid category are listed under this name.

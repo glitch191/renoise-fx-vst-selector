@@ -327,7 +327,14 @@ do
   merge.set_field(user, id, "note", "exported note")
   merge.set_field(user, id, "rating", 5)
   merge.set_field(user, id, "tags", { "space" })
-  check(#shipped_taxonomy.categories >= 20, "the shipped taxonomy is flat")
+  equal(#shipped_taxonomy.categories, 8, "the shipped taxonomy has 8 groups")
+  do
+    local groups = merge.index_taxonomy(shipped_taxonomy).categories
+    for alias, group in pairs(shipped_taxonomy.aliases) do
+      check(groups[group] ~= nil, "alias " .. alias .. " points to a group")
+      check(groups[alias] == nil, "alias " .. alias .. " is not also a group")
+    end
+  end
   check(storage.export(user, export_path), "export")
   local imported = storage.import(export_path)
   equal(json.encode(imported), json.encode(merge.sanitize_user(user)), "export and import restore everything")
@@ -378,11 +385,13 @@ do
   for position, entry in ipairs(catalog) do
     local label = ("catalog entry %d (%s)"):format(position, tostring(entry.names and entry.names[1]))
     check(type(entry.names) == "table" and #entry.names > 0, label .. " has names")
-    check(tax.categories[entry.category] ~= nil, label .. " has a valid category")
-    if tax.categories[entry.category] then
-      check(entry.sub == "" or tax.categories[entry.category][entry.sub], label .. " has a valid sub-category")
+    local group = merge.canonical(taxonomy, entry.category)
+    check(tax.categories[group] ~= nil, label .. " has a valid category")
+    if tax.categories[group] then
+      check(entry.sub == "" or tax.categories[group][entry.sub], label .. " has a valid sub-category")
     end
-    check(entry.secondary == nil or tax.categories[entry.secondary] ~= nil, label .. " has a valid secondary category")
+    check(entry.secondary == nil or tax.categories[merge.canonical(taxonomy, entry.secondary)] ~= nil,
+      label .. " has a valid secondary category")
     check(type(entry.tags) == "table" and #entry.tags > 0, label .. " has at least one tag")
     for _, tag in ipairs(entry.tags or {}) do
       check(tax.tags[tag], label .. " uses the known tag " .. tostring(tag))
@@ -524,13 +533,15 @@ do
   local tax = merge.index_taxonomy(shipped_taxonomy)
 
   for _, rule in ipairs(keywords.rules) do
-    check(tax.categories[rule.category] ~= nil, "keyword rule uses the known category " .. rule.category)
+    check(tax.categories[merge.canonical(shipped_taxonomy, rule.category)] ~= nil,
+      "keyword rule uses the known category " .. rule.category)
     for _, pattern in ipairs(rule.patterns) do
       check(pcall(string.find, "", pattern), "valid keyword pattern " .. pattern)
     end
   end
   for category, tags in pairs(keywords.tags) do
-    check(tax.categories[category] ~= nil, "keyword tags use the known category " .. category)
+    check(tax.categories[merge.canonical(shipped_taxonomy, category)] ~= nil,
+      "keyword tags use the known category " .. category)
     for _, tag in ipairs(tags) do
       check(tax.tags[tag], "keyword tags use the known tag " .. tag)
     end
@@ -596,14 +607,14 @@ do
   local guessed_user = merge.new_user_data()
   local guessed = merge.resolve(unknown, {}, guessed_user, shipped_taxonomy, keywords)
   local echo, box = find(guessed, "Dusty Tape Echo"), find(guessed, "Mystery Box")
-  equal(echo.category, "Delay and Echo", "guessed category in the record")
+  equal(echo.category, "Delay and Reverb", "guessed category in the record, shown in its group")
   check(echo.guessed and echo.needs_review and not echo.in_catalog, "guessed record flags")
   equal(echo.tags[1], "space", "guessed record gets default tags")
   equal(box.category, shipped_taxonomy.uncategorized, "no keyword, uncategorized")
   check(not box.guessed, "no keyword, not guessed")
   merge.set_field(guessed_user, echo.id, "category", "Lo-fi, Tape and Vintage")
   local edited = find(merge.resolve(unknown, {}, guessed_user, shipped_taxonomy, keywords), "Dusty Tape Echo")
-  equal(edited.category, "Lo-fi, Tape and Vintage", "a user category wins over a guess")
+  equal(edited.category, "Filter and Lo-fi", "a user category wins over a guess, an old name maps to its group")
   check(not edited.guessed and not edited.needs_review, "an edited guess is no longer a guess")
 
   -- How well the rules do on the catalog itself (information only).

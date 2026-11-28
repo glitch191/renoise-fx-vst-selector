@@ -18,8 +18,9 @@ each one does.
 ## Features
 
 - **Load VST... context menu** in the DSP chain and DSP device right-click
-  menus: one submenu per category (Compressor, EQ, Reverb and Space, Tape...),
-  plus By Vendor. It sits next to the native "Add Favorites" menu, which the
+  menus: eight category groups (Creative and Sound Design, Delay and Reverb,
+  Dynamics and Drive, EQ and Stereo, Filter and Lo-fi, Mix Bus and Mastering,
+  Modulation, Utility and Metering), plus By Vendor. It sits next to the native "Add Favorites" menu, which the
   Renoise API does not allow to replace.
 - **Menu options**: vendor names, short descriptions, favorites only, hidden
   "Uncategorized", editor opened after insertion, insertion at the end of the
@@ -30,7 +31,8 @@ each one does.
 - **Catalog** of short, factual descriptions for about 580 common effect
   plugins.
 - **Category guessed from the name** for plugins the catalog does not know:
-  "Dusty Tape Echo" goes to Delay and Echo, "Opto Leveler" to Compressor.
+  "Dusty Tape Echo" goes to Delay and Reverb, "Opto Leveler" to Dynamics and
+  Drive.
   Guesses are marked "Needs review"; plugins with an opaque name stay in
   "Uncategorized".
 - **Editor**: change the category, needs, vendor and description of any
@@ -158,9 +160,12 @@ data, after a confirmation.
 
 ## Changing the catalog and the categories
 
-- `tool/data/taxonomy.lua`: the list of categories and needs. Names must not
-  contain ":". The list is flat on purpose; sub-categories are supported but
-  not used.
+- `tool/data/taxonomy.lua`: the category groups shown in the menu and the
+  browser, the needs, and the aliases that map the finer categories of the
+  catalog ("Compressor", "Chorus", "Reverb and Space"...) to their group.
+  Names must not contain ":". To split a group again, add the finer category
+  to the list and remove its alias. Categories chosen with an earlier version
+  are converted the same way.
 - `tool/data/catalog.lua` and `tool/data/catalog_vendors.lua`: one entry per
   plugin, with its names, vendor, category, optional second category, needs
   and description.

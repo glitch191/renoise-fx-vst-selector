@@ -9,7 +9,7 @@ scripting terminal (start Renoise with the `--scripting-dev` argument, then
 2. Menu: right-click an empty area of a track's DSP chain. "Load VST..."
    appears next to "Add Favorites", with the categories, By Vendor and, last,
    VST SELECTOR (Open Browser..., Rescan Plugins and the options).
-3. Insert from each section: a category (for example Compressor)
+3. Insert from each section: a category group (for example Dynamics and Drive)
    and By Vendor. The plugin lands after the selected device,
    or at the end of the chain when no device is selected, and is selected.
 4. Undo: Ctrl + Z removes the inserted device.

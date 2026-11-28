@@ -208,8 +208,8 @@ tool.app_idle_observable.fire()
 check(tool.app_idle_observable.count() == 0, "no idle notifier remains after the rebuild")
 
 local root = "DSP Chain:Load VST..."
-check(menu_entries[root .. ":Reverb and Space:Blackhole"], "category menu entry")
-check(menu_entries[root .. ":Compressor:TDR Kotelnikov"], "compressor menu entry")
+check(menu_entries[root .. ":Delay and Reverb:Blackhole"], "category menu entry")
+check(menu_entries[root .. ":Dynamics and Drive:TDR Kotelnikov"], "dynamics menu entry")
 check(menu_entries[root .. ":By Vendor:UVI:Tape Delay"], "by vendor menu entry")
 check(menu_entries[root .. ":Uncategorized:Mystery Box"], "uncategorized menu entry")
 check(menu_entries[root .. ":VST SELECTOR:Open Browser..."], "open browser menu entry")
@@ -217,13 +217,13 @@ check(menu_entries["DSP Device:Load VST...:VST SELECTOR:Rescan Plugins"], "DSP D
 check(count_entries(":By Need:") + count_entries(":Favorites:") == 0, "no need or favorites submenu")
 
 -- Insert from the menu: end of chain when nothing is selected.
-menu_entries[root .. ":Reverb and Space:Blackhole"]()
+menu_entries[root .. ":Delay and Reverb:Blackhole"]()
 check(track.devices[2] == "Audio/Effects/VST3/A1", "inserted at the end of the chain")
 check(song.selected_track_device_index == 2, "inserted device is selected")
 menu_entries[root .. ":By Vendor:UVI:Tape Delay"]()
 check(track.devices[3] == "Audio/Effects/VST3/A2", "inserted after the selected device")
 song.selected_track_device_index = 2
-menu_entries[root .. ":Compressor:TDR Kotelnikov"]()
+menu_entries[root .. ":Dynamics and Drive:TDR Kotelnikov"]()
 check(track.devices[3] == "Audio/Effects/VST3/A4", "inserted in the middle, preferred VST3 build")
 tool.app_idle_observable.fire()
 check(count_entries(":Recent:") + count_entries(":Most Used:") == 0, "no recent or most used submenu")
@@ -241,15 +241,15 @@ local function toggle(label)
   tool.app_idle_observable.fire()
 end
 toggle("Show Vendor Names")
-check(menu_entries[root .. ":Reverb and Space:Eventide - Blackhole"], "vendor names shown")
-check(not menu_entries[root .. ":Reverb and Space:Blackhole"], "plain names removed")
+check(menu_entries[root .. ":Delay and Reverb:Eventide - Blackhole"], "vendor names shown")
+check(not menu_entries[root .. ":Delay and Reverb:Blackhole"], "plain names removed")
 toggle("Show Vendor Names")
-check(menu_entries[root .. ":Reverb and Space:Blackhole"], "vendor names hidden again")
+check(menu_entries[root .. ":Delay and Reverb:Blackhole"], "vendor names hidden again")
 
 toggle("Show Short Descriptions")
 local hinted = 0
 for name in pairs(menu_entries) do
-  if name:find("^" .. root:gsub("%p", "%%%0") .. ":Reverb and Space:Blackhole  %(") then
+  if name:find("^" .. root:gsub("%p", "%%%0") .. ":Delay and Reverb:Blackhole  %(") then
     hinted = hinted + 1
   end
 end
@@ -257,10 +257,10 @@ check(hinted == 1, "short description shown")
 toggle("Show Short Descriptions")
 
 toggle("Favorites Only")
-check(menu_entries[root .. ":Reverb and Space:Blackhole"], "a favorite stays")
-check(not menu_entries[root .. ":Delay and Echo:Tape Delay"], "a non favorite is hidden")
+check(menu_entries[root .. ":Delay and Reverb:Blackhole"], "a favorite stays")
+check(not menu_entries[root .. ":Delay and Reverb:Tape Delay"], "a non favorite is hidden")
 toggle("Favorites Only")
-check(menu_entries[root .. ":Delay and Echo:Tape Delay"], "non favorites are back")
+check(menu_entries[root .. ":Delay and Reverb:Tape Delay"], "non favorites are back")
 
 toggle("Hide Uncategorized")
 check(not menu_entries[root .. ":Uncategorized:Mystery Box"], "uncategorized hidden")
@@ -270,20 +270,20 @@ check(menu_entries[root .. ":Uncategorized:Mystery Box"], "uncategorized shown a
 toggle("Insert at End of Chain")
 toggle("Open Editor After Insert")
 song.selected_track_device_index = 2
-menu_entries[root .. ":Delay and Echo:Tape Delay"]()
+menu_entries[root .. ":Delay and Reverb:Tape Delay"]()
 check(track.devices[#track.devices] == "Audio/Effects/VST3/A2", "inserted at the end of the chain")
 check(last_device.external_editor_visible == true, "editor opened after insertion")
 toggle("Insert at End of Chain")
 toggle("Open Editor After Insert")
 song.selected_track_device_index = 2
-menu_entries[root .. ":Delay and Echo:Tape Delay"]()
+menu_entries[root .. ":Delay and Reverb:Tape Delay"]()
 check(track.devices[3] == "Audio/Effects/VST3/A2", "inserted after the selection again")
 check(last_device.external_editor_visible == false, "editor not opened when the option is off")
 
 -- Unavailable plugin: a clear status, no error.
 local saved = track.available_devices
 track.available_devices = {}
-menu_entries[root .. ":Reverb and Space:Blackhole"]()
+menu_entries[root .. ":Delay and Reverb:Blackhole"]()
 check(statuses[#statuses]:find("no longer available", 1, true), "unavailable plugin message")
 track.available_devices = saved
 
