@@ -31,7 +31,7 @@ local W_DETAIL_TEXT = W_DETAIL - 16
 local SCROLLBAR_WIDTH = 16
 
 -- Room taken by a button's own border and padding around its text.
-local BUTTON_PADDING = 14
+local BUTTON_PADDING = 22
 -- Small margin kept free at the end of a text view.
 local TEXT_PADDING = 4
 
@@ -178,9 +178,11 @@ local function update_rows()
       local is_selected = record.key == state.selected_key
       row.insert.active = true
       row.name.active = true
-      local font = is_selected and "bold" or "normal"
-      row.name.font = font
-      set_fitted(row.name, record.name, W_NAME - BUTTON_PADDING, font,
+      -- The selection is shown with the theme's selected button color, not
+      -- with a bold font: a bold text is wider and would make Renoise grow
+      -- the button for good, shifting the row.
+      row.name.color = is_selected and "selected_button_back" or "button_back"
+      set_fitted(row.name, record.name, W_NAME - BUTTON_PADDING, nil,
         record.name .. (record.is_favorite and " (Renoise favorite)" or ""))
       set_fitted(row.vendor, record.vendor, W_VENDOR - TEXT_PADDING)
       set_fitted(row.category, category_label(record), W_CATEGORY - TEXT_PADDING)
@@ -196,7 +198,7 @@ local function update_rows()
       row.insert.active = false
       row.name.active = false
       row.name.text = ""
-      row.name.font = "normal"
+      row.name.color = "button_back"
       row.name.tooltip = ""
       row.vendor.text = ""
       row.vendor.tooltip = ""

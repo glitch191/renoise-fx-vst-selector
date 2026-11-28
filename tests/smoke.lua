@@ -390,6 +390,21 @@ for _, view in ipairs(buttons) do
     break
   end
 end
+do
+  local selected, bold = 0, 0
+  for _, view in ipairs(find_views(dialog.content, "button")) do
+    if view.align == "left" then
+      if view.color == "selected_button_back" then
+        selected = selected + 1
+      end
+      if view.font == "bold" then
+        bold = bold + 1
+      end
+    end
+  end
+  check(selected == 1, "exactly one row shows the selection color")
+  check(bold == 0, "no row name uses a bold font, which would widen it")
+end
 local fields = find_views(dialog.content, "multiline_textfield")
 fields[1].notifier("A new\ndescription")
 fields[2].notifier("my note")
