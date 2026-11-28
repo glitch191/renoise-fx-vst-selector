@@ -499,6 +499,21 @@ do
   check(not favorites[root .. ":Uncategorized:Mystery Box"], "favorites only drops the others")
   check(not favorites[root .. ":By Vendor:Nobody:Mystery Box"], "favorites only applies to By Vendor")
 
+  -- Without uncategorized plugins, no Uncategorized submenu at all.
+  local categorized = {}
+  for _, record in ipairs(records) do
+    if record.category ~= taxonomy.uncategorized then
+      categorized[#categorized + 1] = record
+    end
+  end
+  local none = 0
+  for _, entry in ipairs(menu_layout.build(categorized, taxonomy, root)) do
+    if entry.name:find(":Uncategorized:", 1, true) then
+      none = none + 1
+    end
+  end
+  equal(none, 0, "no Uncategorized submenu when every plugin has a category")
+
   local hidden = build({ hide_uncategorized = true })
   check(not hidden[root .. ":Uncategorized:Mystery Box"], "hide uncategorized")
   check(hidden[root .. ":By Vendor:Nobody:Mystery Box"], "an uncategorized plugin stays in By Vendor")

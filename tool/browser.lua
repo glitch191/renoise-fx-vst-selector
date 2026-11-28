@@ -308,6 +308,43 @@ local function update_detail()
   end)
 end
 
+-- The category filter lists "Uncategorized" only while some plugin has no
+-- category, like the context menu. The current choice is kept when it
+-- still exists.
+local function update_category_filter()
+  local current = category_filter_map[state.category_index] or {}
+  category_filter_items = { "All categories" }
+  category_filter_map = { {} }
+  for _, category in ipairs(app.taxonomy.categories) do
+    category_filter_items[#category_filter_items + 1] = category.name
+    category_filter_map[#category_filter_map + 1] = { category = category.name }
+    for _, sub in ipairs(category.subs or {}) do
+      category_filter_items[#category_filter_items + 1] = category.name .. " / " .. sub
+      category_filter_map[#category_filter_map + 1] = { category = category.name, sub = sub }
+    end
+  end
+  for _, record in ipairs(app.records) do
+    if record.category == app.taxonomy.uncategorized then
+      category_filter_items[#category_filter_items + 1] = app.taxonomy.uncategorized
+      category_filter_map[#category_filter_map + 1] = { category = app.taxonomy.uncategorized }
+      break
+    end
+  end
+
+  state.category_index = 1
+  for i, entry in ipairs(category_filter_map) do
+    if entry.category == current.category and entry.sub == current.sub then
+      state.category_index = i
+    end
+  end
+  if views.f_category then
+    quietly(function()
+      views.f_category.items = category_filter_items
+      views.f_category.value = state.category_index
+    end)
+  end
+end
+
 local function update_vendor_filter()
   quietly(function()
     vendor_items = { "All vendors" }
@@ -819,6 +856,7 @@ local function on_records_changed()
   if not is_open() then
     return
   end
+  update_category_filter()
   update_vendor_filter()
   quietly(function()
     views.format.value = (app.user.settings.preferred_format == "VST") and 2 or 1
@@ -830,22 +868,15 @@ end
 function M.init(application)
   app = application
 
-  category_filter_items = { "All categories" }
-  category_filter_map = { {} }
+  -- The editor keeps "Uncategorized" as its first choice: it is how a
+  -- plugin is taken out of every group.
   category_items = { app.taxonomy.uncategorized }
   secondary_items = { "None" }
   for _, category in ipairs(app.taxonomy.categories) do
-    category_filter_items[#category_filter_items + 1] = category.name
-    category_filter_map[#category_filter_map + 1] = { category = category.name }
-    for _, sub in ipairs(category.subs or {}) do
-      category_filter_items[#category_filter_items + 1] = category.name .. " / " .. sub
-      category_filter_map[#category_filter_map + 1] = { category = category.name, sub = sub }
-    end
     category_items[#category_items + 1] = category.name
     secondary_items[#secondary_items + 1] = category.name
   end
-  category_filter_items[#category_filter_items + 1] = app.taxonomy.uncategorized
-  category_filter_map[#category_filter_map + 1] = { category = app.taxonomy.uncategorized }
+  update_category_filter()
 
   table.insert(app.listeners, on_records_changed)
 end
@@ -856,10 +887,12 @@ function M.show()
     return
   end
 
+  update_category_filter()
   local content = build_content()
   -- Restore the filters of the previous session of the window.
   quietly(function()
     views.search.value = state.query
+    views.f_category.items = category_filter_items
     views.f_category.value = state.category_index
     views.f_tag.value = state.tag_index
     views.f_rating.value = state.rating_index

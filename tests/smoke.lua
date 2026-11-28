@@ -348,6 +348,17 @@ local function button(text)
 end
 
 check(text_starting("35 of 35 plugins"), "all plugins listed")
+do
+  local listed = false
+  for _, popup in ipairs(find_views(dialog.content, "popup")) do
+    if popup.items[1] == "All categories" then
+      for _, item in ipairs(popup.items) do
+        listed = listed or item == "Uncategorized"
+      end
+    end
+  end
+  check(listed, "the category filter lists Uncategorized while a plugin has no category")
+end
 type_text("tape")
 check(text_starting("2 of 35 plugins"), "typing filters the list")
 local popups = find_views(dialog.content, "popup")
