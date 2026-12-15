@@ -54,10 +54,13 @@ if (-not (Test-Path $toolsDir)) {
 }
 
 $target = Join-Path $toolsDir "$toolId.xrnx"
+# Empty the tool's folder rather than deleting it: Renoise keeps the folder
+# itself open while it runs, so deleting it fails halfway.
 if (Test-Path $target) {
-  Remove-Item $target -Recurse -Force
+  Get-ChildItem -Path $target -Force | Remove-Item -Recurse -Force
+} else {
+  New-Item -ItemType Directory -Path $target | Out-Null
 }
-New-Item -ItemType Directory -Path $target | Out-Null
 Copy-Item -Path (Join-Path $toolDir "*") -Destination $target -Recurse -Force
 
 Write-Host "Installed $toolId for Renoise $RenoiseVersion"
