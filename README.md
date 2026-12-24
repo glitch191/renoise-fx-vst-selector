@@ -7,7 +7,7 @@ vendor, and a **browser window** where you can search them, filter them by what
 you need (warmth, width, punch, space...) and read a short description of what
 each one does.
 
-![The browser window: search field and filters at the top, a list of plugins with vendor, category and description, and a detail panel on the right with category, description and note](docs/screenshots/browser-window.png)
+![The browser window: search field and filters at the top, a list of plugins with vendor, category and description, and a detail panel on the right with category, main tag, own tags, description and note](docs/screenshots/browser-window.png)
 
 *The browser window: search, filters, result list, and the detail panel used to edit a plugin.*
 
