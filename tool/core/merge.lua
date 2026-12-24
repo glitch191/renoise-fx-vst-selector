@@ -17,14 +17,17 @@
         [plugin id] = {
           overrides = { vendor, category, sub, secondary, tags, description },
           note = "", rating = 0,
+          custom_tags = { "freeware", ... },
         },
       },
+      tag_colors = { [folded custom tag] = "Blue" },
       usage = { [plugin key] = { count = 3, last = "2026-11-15 21:04:11" } },
     }
 ]]
 
 local names = require("core.names")
 local guess = require("core.guess")
+local tags_lib = require("core.tags")
 
 local M = {}
 
@@ -105,6 +108,7 @@ function M.new_user_data()
       open_editor = false, insert_at_end = false,
     },
     plugins = {},
+    tag_colors = {},
     usage = {},
   }
 end
@@ -172,9 +176,21 @@ function M.sanitize_user(data)
             item.rating = rating
           end
         end
-        if next(item.overrides) or item.note or item.rating then
+        local custom = tags_lib.clean(entry.custom_tags)
+        if #custom > 0 then
+          item.custom_tags = custom
+        end
+        if next(item.overrides) or item.note or item.rating or item.custom_tags then
           clean.plugins[id] = item
         end
+      end
+    end
+  end
+
+  if type(data.tag_colors) == "table" then
+    for tag, color in pairs(data.tag_colors) do
+      if type(tag) == "string" and tags_lib.is_color(color) then
+        clean.tag_colors[tag] = color
       end
     end
   end
@@ -205,14 +221,15 @@ end
 
 local function prune(user, id)
   local entry = user.plugins[id]
-  if entry and not next(entry.overrides) and not entry.note and not entry.rating then
+  if entry and not next(entry.overrides) and not entry.note and not entry.rating
+    and not entry.custom_tags then
     user.plugins[id] = nil
   end
 end
 
 -- Set one editable field of a plugin. Catalog fields (vendor, category,
--- sub, secondary, tags, description) are stored as overrides, note and
--- rating as plain values. Returns true when the field name is valid.
+-- sub, secondary, tags, description) are stored as overrides, note, rating
+-- and custom_tags (a list, or text separated by commas) as plain values. Returns true when the field name is valid.
 function M.set_field(user, id, field, value)
   local entry = plugin_entry(user, id)
   if field == "note" then
@@ -221,6 +238,9 @@ function M.set_field(user, id, field, value)
   elseif field == "rating" then
     local rating = math.floor(tonumber(value) or 0)
     entry.rating = (rating >= 1 and rating <= 5) and rating or nil
+  elseif field == "custom_tags" then
+    local custom = tags_lib.clean(value)
+    entry.custom_tags = (#custom > 0) and custom or nil
   elseif field == "tags" then
     entry.overrides.tags = clean_tags(value)
   elseif field == "description" then
@@ -235,7 +255,14 @@ function M.set_field(user, id, field, value)
   return true
 end
 
--- Drop the catalog overrides of a plugin. Note and rating are kept.
+-- Choose the color of a custom tag. Anything but a known color name goes
+-- back to the automatic color.
+function M.set_tag_color(user, tag, color)
+  user.tag_colors[names.fold(tag)] = tags_lib.is_color(color) and color or nil
+end
+
+-- Drop the catalog overrides of a plugin. Note, rating and custom tags are
+-- kept.
 function M.reset(user, id)
   local entry = user.plugins[id]
   if entry then
@@ -263,6 +290,8 @@ local function build_haystack(record)
     record.name, record.vendor, record.description, record.note,
     record.category, record.sub, record.secondary,
     table.concat(record.tags, " "),
+    table.concat(record.types, " "),
+    table.concat(record.custom_tags, " "),
   }, " "))
 end
 
@@ -270,7 +299,8 @@ end
   Returns one record per installed plugin:
     {
       id, key, name, vendor, path, format, paths, is_favorite, is_bridged,
-      category, sub, secondary, tags, description, needs_review,
+      category, sub, secondary, tags, types, custom_tags, description,
+      needs_review,
       note, rating, use_count, last_used,
       in_catalog, guessed, edited, haystack,
     }
@@ -317,6 +347,14 @@ function M.resolve(plugins, catalog_index, user, taxonomy, keywords)
       end
     end
 
+    -- Search tags from the finer categories, before they are grouped.
+    local types = {}
+    for _, field in ipairs({ "category", "secondary" }) do
+      for _, tag in ipairs((taxonomy.types or {})[pick(field, "")] or {}) do
+        types[#types + 1] = tag
+      end
+    end
+
     local category = M.canonical(taxonomy, pick("category", ""))
     local sub = pick("sub", "")
     local secondary = M.canonical(taxonomy, pick("secondary", ""))
@@ -351,6 +389,8 @@ function M.resolve(plugins, catalog_index, user, taxonomy, keywords)
       sub = sub,
       secondary = secondary,
       tags = tags,
+      types = types,
+      custom_tags = stored.custom_tags or {},
       description = pick("description", ""),
       -- An entry edited by the user counts as reviewed.
       needs_review = (not edited)

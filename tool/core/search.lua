@@ -6,17 +6,9 @@
 
 local names = require("core.names")
 local fuzzy = require("core.fuzzy")
+local tags = require("core.tags")
 
 local M = {}
-
--- Split a query into folded words.
-function M.tokens(query)
-  local tokens = {}
-  for word in names.fold(query):gmatch("%S+") do
-    tokens[#tokens + 1] = word
-  end
-  return tokens
-end
 
 local function split_words(text, list)
   for word in names.fold(text):gmatch("[^%s%p]+") do
@@ -35,6 +27,8 @@ local function fuzzy_words(record)
   local other = split_words(table.concat({
     record.vendor, record.category, record.sub, record.secondary,
     table.concat(record.tags, " "),
+    table.concat(record.types or {}, " "),
+    table.concat(record.custom_tags or {}, " "),
   }, " "), {})
   return { name = name, other = other }
 end
@@ -54,20 +48,25 @@ local function fuzzy_cost(words, token)
 end
 
 --[[
-  Returns the records that match every criterion, and whether some query
-  word was matched approximately.
+  Returns the records that match every criterion, whether some query word
+  was matched approximately, and the parts of the query (see tags.parse).
 
-  A query word found as typed in at least one plugin is matched exactly.
+  Every part of the query must match. A part that is a tag of some plugin
+  keeps the plugins that carry it, or whose name has a word starting with
+  it. The other parts are free text.
+
+  A free text word found as typed in at least one plugin is matched exactly.
   Only a word found nowhere is taken for a typo and matched by edit distance
   (see core/fuzzy.lua). Records keep their original order, except that
   with a typo the closest ones come first.
 
   criteria (all optional):
-    query          text; every word must be found (name, vendor, description,
-                   note, tags, categories), ignoring case and accents
+    query          tags, and words to be found in the name, vendor,
+                   description, note, tags and categories, ignoring case
+                   and accents
     category       category name; matches the primary or secondary category
     sub            sub-category name (used together with category)
-    tag            need tag
+    tag            any tag (need, type or the user's own)
     vendor         exact vendor name
     favorites_only boolean
     min_rating     1 to 5
@@ -75,7 +74,18 @@ end
 ]]
 function M.filter(records, criteria)
   criteria = criteria or {}
-  local tokens = M.tokens(criteria.query or "")
+  local parts = {}
+  if (criteria.query or ""):find("%S") then
+    parts = tags.parse(criteria.query, tags.known(records))
+  end
+  local tokens, query_tags = {}, {}
+  for _, part in ipairs(parts) do
+    if part.tag then
+      query_tags[#query_tags + 1] = part.tag
+    else
+      tokens[#tokens + 1] = part.word
+    end
+  end
   local category = criteria.category
   local sub = criteria.sub
   local tag = criteria.tag
@@ -123,10 +133,12 @@ function M.filter(records, criteria)
       keep = record.needs_review
     end
     if keep and tag and tag ~= "" then
-      keep = false
-      for _, record_tag in ipairs(record.tags) do
-        if record_tag == tag then
-          keep = true
+      keep = tags.has(record, tag)
+    end
+    if keep then
+      for _, query_tag in ipairs(query_tags) do
+        if not tags.matches(record, query_tag) then
+          keep = false
           break
         end
       end
@@ -163,7 +175,7 @@ function M.filter(records, criteria)
       return positions[a] < positions[b]
     end)
   end
-  return result, any_misspelled and #result > 0
+  return result, any_misspelled and #result > 0, parts
 end
 
 -- Sorted list of the distinct vendors of a record list.

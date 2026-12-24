@@ -701,5 +701,86 @@ do
   equal(find_first("tpae", { vendor = "UVI" }), "Tape Color", "a typo works with the other filters")
 end
 
+--------------------------------------------------------------------------------
+-- the user's own tags and tag search
+
+do
+  local tags = require("core.tags")
+  local function joined(list) return table.concat(list, "|") end
+
+  equal(joined(tags.clean(" Freeware, live  set ,,FREEWARE; vocals")), "freeware|live set|vocals", "tags from text")
+  equal(joined(tags.clean({ "a", 3, "a", "" })), "a", "tags from a list")
+  equal(joined(tags.clean(nil)), "", "no tags")
+  equal(#tags.clean(("x"):rep(60))[1], tags.MAX_LENGTH, "a long tag is cut")
+  equal(tags.clean(("é"):rep(30))[1], ("é"):rep(tags.MAX_LENGTH / 2), "a cut keeps whole characters")
+
+  check(tags.color("freeware") == tags.color("Freeware"), "a tag always gets the same color")
+  check(tags.color("freeware", { freeware = "Blue" }) == tags.color("other", { other = "Blue" }), "chosen color")
+  check(tags.is_color("Blue") and not tags.is_color("Nope"), "known colors")
+
+  for alias in pairs(shipped_taxonomy.aliases) do
+    check(shipped_taxonomy.types[alias] or alias == "Pitch, Granular and Glitch", "search tags for " .. alias)
+  end
+
+  local list = {}
+  for i, name in ipairs({ "MeldaProduction: MCompressor", "MeldaProduction: MEqualizer",
+    "Klanghelm: DC1A", "Waves: CLA-76", "Eventide: Blackhole", "Nobody: Compressor Deluxe", "Nobody: Color Box" }) do
+    list[i] = info("Audio/Effects/VST3/T" .. i, name, name:find("Blackhole") ~= nil)
+  end
+  local tag_user = merge.new_user_data()
+  local grouped = grouping.build(list)
+  local function id_of(name) return find(grouped, name).id end
+  merge.set_field(tag_user, id_of("MCompressor"), "custom_tags", "Freeware")
+  merge.set_field(tag_user, id_of("MEqualizer"), "custom_tags", "freeware, vocals")
+  merge.set_field(tag_user, id_of("DC1A"), "custom_tags", "freeware")
+  local function resolved()
+    return merge.resolve(grouped, merge.index_catalog(catalog), tag_user, shipped_taxonomy)
+  end
+  local tagged = resolved()
+  local function names_for(query, criteria)
+    criteria = criteria or {}
+    criteria.query = query
+    local result, is_fuzzy, parts = search.filter(tagged, criteria)
+    local out = {}
+    for i, record in ipairs(result) do out[i] = record.name end
+    local pills = {}
+    for i, part in ipairs(parts) do pills[i] = part.tag and ("(" .. part.tag .. ")") or part.word end
+    return joined(out), table.concat(pills, " "), is_fuzzy
+  end
+  local function expect(query, expected, expected_pills, label)
+    local found, pills = names_for(query)
+    equal(found, expected, label)
+    equal(pills, expected_pills, label .. " (pills)")
+  end
+  expect("freeware compressor", "DC1A|MCompressor", "(freeware) (compressor)", "both tags are required")
+  expect("melda compressor", "MCompressor", "melda (compressor)", "free text and a tag")
+  expect("Compressor", "CLA-76|Compressor Deluxe|DC1A|MCompressor", "(compressor)", "a type tag, or a name starting with it")
+  expect("clean up", "MEqualizer", "(clean up)", "a tag of two words")
+  expect("color box", "Color Box", "(color) box", "a plugin named after a tag is not hidden")
+  expect("favorites", "Blackhole", "(favorites)", "favorites as a tag")
+  expect("freeware vocals", "MEqualizer", "(freeware) (vocals)", "two own tags")
+  expect("freeware vocals reverb", "", "(freeware) (vocals) (reverb)", "no plugin has every tag")
+  local found, _, is_fuzzy = names_for("freewre")
+  equal(found, "DC1A|MCompressor|MEqualizer", "a typo in an own tag")
+  check(is_fuzzy, "the typo is reported")
+  equal(names_for("", { tag = "vocals" }), "MEqualizer", "tag filter with an own tag")
+  local parts = tags.parse("freeware melda compressor", tags.known(tagged))
+  equal(tags.without(parts, 1), "melda compressor", "a pill is removed from the query")
+
+  -- Storage.
+  equal(joined(tags.custom_list(tagged)), "freeware|vocals", "own tags in use")
+  merge.set_tag_color(tag_user, "Freeware", "Teal")
+  merge.set_tag_color(tag_user, "vocals", "Nope")
+  local copy = merge.sanitize_user(json.decode(json.encode(tag_user)))
+  equal(json.encode(copy), json.encode(tag_user), "own tags and colors survive saving")
+  equal(copy.tag_colors.freeware, "Teal", "chosen color is kept")
+  equal(copy.tag_colors.vocals, nil, "unknown color is dropped")
+  merge.reset(tag_user, id_of("DC1A"))
+  equal(joined(find(resolved(), "DC1A").custom_tags), "freeware", "reset keeps own tags")
+  check(not find(resolved(), "DC1A").edited, "own tags do not count as an edit of the catalog")
+  merge.set_field(tag_user, id_of("DC1A"), "custom_tags", " , ")
+  equal(tag_user.plugins[id_of("DC1A")], nil, "removing every tag prunes the entry")
+end
+
 print(("%d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

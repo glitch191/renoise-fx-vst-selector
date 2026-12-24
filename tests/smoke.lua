@@ -364,7 +364,7 @@ check(text_starting("2 of 35 plugins"), "typing filters the list")
 local popups = find_views(dialog.content, "popup")
 local need_popup
 for _, popup in ipairs(popups) do
-  if popup.items[1] == "Any need" then
+  if popup.items[1] == "Any tag" then
     need_popup = popup
   end
 end
@@ -426,6 +426,56 @@ find_views(dialog.content, "checkbox")[3].value = true
 find_views(dialog.content, "checkbox")[3].notifier(true)
 check(button("Reset to catalog").active, "edited entry can be reset")
 button("Reset to catalog").notifier()
+
+-- The user's own tags, pills and colors.
+do
+  button("Clear filters").notifier()
+  type_text("balckhole")
+  local own
+  for _, field in ipairs(find_views(dialog.content, "textfield")) do
+    if (field.tooltip or ""):find("Your own tags", 1, true) then
+      own = field
+    end
+  end
+  own.notifier("Freeware, big hall")
+  button("Clear filters").notifier()
+  local function visible_pills(text)
+    local n, last = 0, nil
+    for _, view in ipairs(find_views(dialog.content, "button")) do
+      if view.text == text and view.visible ~= false then
+        n, last = n + 1, view
+      end
+    end
+    return n, last
+  end
+  type_text("freeware reverb")
+  check(text_starting("1 of 35 plugins"), "own tag and type tag together")
+  check(visible_pills("freeware") == 2 and visible_pills("reverb") == 1, "pills in the search and in the detail")
+  local _, pill = visible_pills("freeware")
+  check(type(pill.color) == "table", "an own tag has a color")
+  for _, popup in ipairs(find_views(dialog.content, "popup")) do
+    if popup.items[1] == "Automatic" then
+      popup.notifier(7)
+    end
+  end
+  local _, recolored = visible_pills("freeware")
+  check(recolored.color[1] == 66 and recolored.color[3] == 180, "chosen color is used")
+  for _, view in ipairs(find_views(dialog.content, "button")) do
+    if view.text == "reverb" and view.visible then
+      view.notifier()
+      break
+    end
+  end
+  check(visible_pills("reverb") == 0, "clicking a pill removes it from the search")
+  press("esc")
+  check(visible_pills("freeware") == 0 or dialog.visible, "clearing the search removes the pills")
+  local _, detail_pill = visible_pills("big hall")
+  if detail_pill then
+    detail_pill.notifier()
+    check(text_starting("1 of 35 plugins"), "clicking a tag of the plugin searches it")
+  end
+  button("Clear filters").notifier()
+end
 
 -- Export, then import into the running tool.
 write_path = temp .. "selecta-smoke-export.json"

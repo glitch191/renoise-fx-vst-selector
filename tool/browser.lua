@@ -15,6 +15,8 @@
 local search = require("core.search")
 local merge = require("core.merge")
 local textfit = require("core.textfit")
+local names = require("core.names")
+local tags_lib = require("core.tags")
 
 local M = {}
 
@@ -22,13 +24,18 @@ local M = {}
 -- The window stays under about 1250 x 600 units so that it fits a
 -- 1920 x 1080 screen with Renoise's scaling at 150 %. The list shows as
 -- many rows as the detail panel is tall.
-local ROWS = 22
+local ROWS = 24
 local W_INSERT, W_NAME, W_VENDOR, W_CATEGORY, W_RATING, W_DESC = 48, 200, 120, 150, 44, 310
 local W_DETAIL = 310
 local W_LABEL = 84
 -- Width available for a line of text in the detail panel.
 local W_DETAIL_TEXT = W_DETAIL - 16
 local SCROLLBAR_WIDTH = 16
+
+-- Tags are shown as pills: buttons of a fixed number and width, because
+-- Renoise buttons grow with their text and never shrink back.
+local QUERY_PILLS, DETAIL_PILLS = 5, 3
+local W_PILL = 98
 
 -- Room taken by a button's own border and padding around its text.
 local BUTTON_PADDING = 22
@@ -44,7 +51,8 @@ local updating = false
 local state = {
   query = "",
   category_index = 1,
-  tag_index = 1,
+  tag = "",
+  parts = {},
   vendor = "",
   rating_index = 1,
   favorites_only = false,
@@ -59,6 +67,7 @@ local state = {
 local category_filter_items, category_filter_map = {}, {}
 local category_items, secondary_items = {}, {}
 local vendor_items = { "All vendors" }
+local tag_items = { "Any tag" }
 
 local RATING_FILTER_ITEMS = { "Any rating", "1 star or more", "2 stars or more", "3 stars or more",
   "4 stars or more", "5 stars" }
@@ -153,7 +162,7 @@ local function criteria()
     query = state.query,
     category = filter.category,
     sub = filter.sub,
-    tag = (state.tag_index > 1) and app.taxonomy.tags[state.tag_index - 1] or nil,
+    tag = state.tag,
     vendor = state.vendor,
     favorites_only = state.favorites_only,
     min_rating = state.rating_index - 1,
@@ -238,6 +247,33 @@ local function update_count()
   end
 end
 
+-- Show a tag in a pill button. The user's own tags have a color, built-in
+-- tags keep the color of the Renoise theme.
+local function set_pill(pill, tag, custom, tooltip)
+  pill.visible = tag ~= nil
+  if tag then
+    set_fitted(pill, tag, W_PILL - BUTTON_PADDING, nil, tag .. ". " .. tooltip)
+    pill.color = custom and tags_lib.color(tag, app.user.tag_colors) or "button_back"
+  end
+end
+
+-- The tags found in the search. All of them count, even when there are more
+-- than the pills can show.
+local function update_query_pills()
+  local shown = 0
+  state.pill_parts = {}
+  for index, part in ipairs(state.parts) do
+    if part.tag and shown < QUERY_PILLS then
+      shown = shown + 1
+      state.pill_parts[shown] = index
+      set_pill(views.query_pills[shown], part.tag, part.custom, "Click to remove it from the search.")
+    end
+  end
+  for i = shown + 1, QUERY_PILLS do
+    set_pill(views.query_pills[i], nil)
+  end
+end
+
 local function update_detail()
   local record = selected_record()
   quietly(function()
@@ -251,6 +287,24 @@ local function update_detail()
     views.d_rating.active = has
     views.d_description.active = has
     views.d_note.active = has
+    views.d_custom.active = has
+    local custom = has and record.custom_tags or {}
+    for i, pill in ipairs(views.d_pills) do
+      set_pill(pill, custom[i], true, "Click to search for this tag.")
+    end
+    -- One color choice for each tag of the plugin.
+    if index_of(custom, state.color_tag) == nil then
+      state.color_tag = custom[1]
+    end
+    views.d_color_tag.items = (#custom > 0) and custom or { "No tag" }
+    views.d_color_tag.value = index_of(custom, state.color_tag, 1)
+    views.d_color_tag.active = #custom > 0
+    views.d_color.active = #custom > 0
+    views.d_color.value = 1
+    if state.color_tag then
+      local chosen = app.user.tag_colors[names.fold(state.color_tag)]
+      views.d_color.value = index_of(tags_lib.COLOR_NAMES, chosen, 0) + 1
+    end
     for _, box in ipairs(views.d_tags) do
       box.active = has
     end
@@ -263,6 +317,7 @@ local function update_detail()
       views.d_vendor.value = ""
       views.d_description.text = ""
       views.d_note.text = ""
+      views.d_custom.value = ""
       for _, box in ipairs(views.d_tags) do
         box.value = false
       end
@@ -311,6 +366,7 @@ local function update_detail()
 
     views.d_description.text = record.description
     views.d_note.text = record.note
+    views.d_custom.value = table.concat(record.custom_tags, ", ")
   end)
 end
 
@@ -366,9 +422,31 @@ local function update_vendor_filter()
   end)
 end
 
+-- The tag filter lists the needs, then the user's own tags.
+local function update_tag_filter()
+  tag_items = { "Any tag" }
+  local seen = {}
+  for _, list in ipairs({ app.taxonomy.tags, tags_lib.custom_list(app.records) }) do
+    for _, tag in ipairs(list) do
+      if not seen[names.fold(tag)] then
+        seen[names.fold(tag)] = true
+        tag_items[#tag_items + 1] = tag
+      end
+    end
+  end
+  local index = index_of(tag_items, state.tag, 1)
+  if index == 1 then
+    state.tag = ""
+  end
+  quietly(function()
+    views.f_tag.items = tag_items
+    views.f_tag.value = index
+  end)
+end
+
 -- Filter again and redraw everything. keep_position keeps the scroll offset.
 local function update_all(keep_position)
-  state.results, state.fuzzy = search.filter(app.records, criteria())
+  state.results, state.fuzzy, state.parts = search.filter(app.records, criteria())
   if not keep_position then
     state.offset = 0
     if state.fuzzy then
@@ -384,6 +462,7 @@ local function update_all(keep_position)
   update_rows()
   update_scrollbar()
   update_count()
+  update_query_pills()
   update_detail()
 end
 
@@ -423,7 +502,7 @@ end
 local function clear_filters()
   state.query = ""
   state.category_index = 1
-  state.tag_index = 1
+  state.tag = ""
   state.vendor = ""
   state.rating_index = 1
   state.favorites_only = false
@@ -438,6 +517,18 @@ local function clear_filters()
     views.f_review.value = false
   end)
   update_all(false)
+end
+
+-- Add a tag to the search, unless it is already there.
+local function search_tag(tag)
+  for _, part in ipairs(state.parts) do
+    if part.tag and names.fold(part.tag) == names.fold(tag) then
+      return
+    end
+  end
+  local query = names.trim(state.query)
+  -- The final space lets the next typed letter start a new word.
+  set_query((query == "" and tag or (query .. " " .. tag)) .. " ")
 end
 
 local function insert_selected()
@@ -519,7 +610,9 @@ end
 local function build_filters()
   views.search = vb:textfield {
     width = 240,
-    tooltip = "Search in names, vendors, descriptions, notes and tags. All words must match. Typos are tolerated.",
+    tooltip = "Search in names, vendors, descriptions, notes and tags. All words must match. "
+      .. "Words that are tags become pills: freeware compressor lists the plugins with both tags. "
+      .. "Typos are tolerated.",
     notifier = function(value)
       if not updating then
         state.query = value
@@ -537,16 +630,11 @@ local function build_filters()
     end,
   }
   views.f_tag = vb:popup {
-    width = 130, items = (function()
-      local items = { "Any need" }
-      for _, tag in ipairs(app.taxonomy.tags) do
-        items[#items + 1] = tag
-      end
-      return items
-    end)(),
+    width = 130, items = tag_items,
+    tooltip = "Needs, then your own tags",
     notifier = function(index)
       if not updating then
-        state.tag_index = index
+        state.tag = (index > 1) and tag_items[index] or ""
         update_all(false)
       end
     end,
@@ -586,6 +674,22 @@ local function build_filters()
     end,
   }
   views.count = vb:text { text = "", width = 420 }
+  views.query_pills = {}
+  local count_row = vb:row { spacing = renoise.ViewBuilder.DEFAULT_CONTROL_SPACING, views.count }
+  for i = 1, QUERY_PILLS do
+    local pill = vb:button {
+      text = "", width = W_PILL, visible = false,
+      notifier = function()
+        local index = (state.pill_parts or {})[i]
+        if index then
+          local rest = tags_lib.without(state.parts, index)
+          set_query(rest ~= "" and (rest .. " ") or "")
+        end
+      end,
+    }
+    views.query_pills[i] = pill
+    count_row:add_child(pill)
+  end
 
   return vb:column {
     spacing = renoise.ViewBuilder.DEFAULT_CONTROL_SPACING,
@@ -611,7 +715,7 @@ local function build_filters()
       vb:row { views.f_review, vb:text { text = "Needs review" } },
       vb:button { text = "Clear filters", notifier = clear_filters },
     },
-    views.count,
+    count_row,
   }
 end
 
@@ -756,13 +860,60 @@ local function build_detail()
     })
   end
 
+  -- The user's own tags: a text field, the first ones as pills, and the
+  -- choice of their colors.
+  views.d_custom = vb:textfield {
+    width = field_width,
+    tooltip = "Your own tags, separated by commas, for example: freeware, vocals",
+    notifier = function(value) edit("custom_tags", value) end,
+  }
+  views.d_pills = {}
+  local pill_row = vb:row { spacing = renoise.ViewBuilder.DEFAULT_CONTROL_SPACING }
+  for i = 1, DETAIL_PILLS do
+    local pill = vb:button {
+      text = "", width = W_PILL, visible = false,
+      notifier = function()
+        local record = selected_record()
+        if record and record.custom_tags[i] then
+          search_tag(record.custom_tags[i])
+        end
+      end,
+    }
+    views.d_pills[i] = pill
+    pill_row:add_child(pill)
+  end
+  local color_items = { "Automatic" }
+  for _, color in ipairs(tags_lib.COLOR_NAMES) do
+    color_items[#color_items + 1] = color
+  end
+  views.d_color_tag = vb:popup {
+    width = field_width / 2, items = { "No tag" },
+    tooltip = "Tag to choose a color for",
+    notifier = function(index)
+      local record = selected_record()
+      if not updating and record then
+        state.color_tag = record.custom_tags[index]
+        update_detail()
+      end
+    end,
+  }
+  views.d_color = vb:popup {
+    width = field_width / 2, items = color_items,
+    tooltip = "Color of this tag, for every plugin",
+    notifier = function(index)
+      if not updating and state.color_tag then
+        app.set_tag_color(state.color_tag, tags_lib.COLOR_NAMES[index - 1])
+      end
+    end,
+  }
+
   views.d_description = vb:multiline_textfield {
-    width = W_DETAIL - 8, height = 50,
+    width = W_DETAIL - 8, height = 40,
     tooltip = ("What the plugin does and when to use it (%d characters at most)"):format(merge.MAX_DESCRIPTION),
     notifier = function(value) edit("description", single_line(value)) end,
   }
   views.d_note = vb:multiline_textfield {
-    width = W_DETAIL - 8, height = 50,
+    width = W_DETAIL - 8, height = 40,
     tooltip = "Your own note, for example: perfect on vocals",
     notifier = function(value) edit("note", single_line(value)) end,
   }
@@ -773,7 +924,7 @@ local function build_detail()
   }
   views.d_reset = vb:button {
     text = "Reset to catalog", width = 120, height = renoise.ViewBuilder.DEFAULT_DIALOG_BUTTON_HEIGHT,
-    tooltip = "Drop your edits of the catalog fields. Your note and rating are kept.",
+    tooltip = "Drop your edits of the catalog fields. Your note, rating and own tags are kept.",
     notifier = function()
       local record = selected_record()
       if record then
@@ -797,6 +948,9 @@ local function build_detail()
     vb:row { label("Rating"), views.d_rating },
     vb:text { text = "Needs", font = "bold" },
     vb:row { columns[1], columns[2] },
+    vb:row { label("My tags"), views.d_custom },
+    vb:row { label("Tag color"), views.d_color_tag, views.d_color },
+    pill_row,
     vb:text { text = "Description", font = "bold" },
     views.d_description,
     vb:text { text = "My note", font = "bold" },
@@ -868,6 +1022,7 @@ local function on_records_changed()
   end
   update_category_filter()
   update_vendor_filter()
+  update_tag_filter()
   quietly(function()
     views.format.value = (app.user.settings.preferred_format == "VST") and 2 or 1
     views.show_vendor.value = app.user.settings.show_vendor == true
@@ -904,12 +1059,12 @@ function M.show()
     views.search.value = state.query
     views.f_category.items = category_filter_items
     views.f_category.value = state.category_index
-    views.f_tag.value = state.tag_index
     views.f_rating.value = state.rating_index
     views.f_favorites.value = state.favorites_only
     views.f_review.value = state.needs_review
   end)
   update_vendor_filter()
+  update_tag_filter()
   update_all(false)
 
   local title = app.name

@@ -39,3 +39,8 @@ scripting terminal (start Renoise with the `--scripting-dev` argument, then
 16. Typos: in the browser, type "balckhole" and "tapedelay". The closest plugin
     comes first, the line above the list says "No exact match", and Enter
     inserts the first result.
+17. Own tags: type "freeware, vocals" in My tags and press Enter. Pills appear
+    in the detail panel, with readable text. Change a color. Search for
+    "freeware compressor": two pills appear next to the plugin count, only
+    plugins with both tags are listed. Click a pill to remove it. The list and
+    the detail panel keep the same height, and the window fits the screen.

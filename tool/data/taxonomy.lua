@@ -19,6 +19,9 @@
   it maps to. The same mapping converts categories chosen by the user with
   an earlier version of the tool. To split a group again, add the finer
   category to "categories" and remove its alias.
+
+  types: the search tags that each finer category gives to its plugins, so
+  that "compressor" finds compressors only, not the whole group.
 ]]
 
 return {
@@ -64,6 +67,32 @@ return {
 
     ["Utility"] = "Utility and Metering",
     ["Metering and Analysis"] = "Utility and Metering",
+  },
+
+  types = {
+    ["Compressor"] = { "compressor" },
+    ["Limiter"] = { "limiter" },
+    ["Gate and Expander"] = { "gate" },
+    ["Transient Shaper"] = { "transient shaper" },
+    ["De-esser"] = { "de-esser" },
+    ["Saturation and Distortion"] = { "saturation", "distortion" },
+    ["EQ"] = { "eq" },
+    ["Stereo and Imaging"] = { "stereo" },
+    ["Filter"] = { "filter" },
+    ["Lo-fi, Tape and Vintage"] = { "lo-fi" },
+    ["Channel Strip and Console"] = { "channel strip" },
+    ["Mastering"] = { "mastering" },
+    ["Chorus"] = { "chorus" },
+    ["Flanger"] = { "flanger" },
+    ["Phaser"] = { "phaser" },
+    ["Tremolo and Vibrato"] = { "tremolo", "vibrato" },
+    ["Ensemble"] = { "ensemble" },
+    ["Modulation"] = { "modulation" },
+    ["Delay and Echo"] = { "delay" },
+    ["Reverb and Space"] = { "reverb" },
+    ["Creative Multi-FX"] = { "multi-fx" },
+    ["Metering and Analysis"] = { "metering" },
+    ["Utility"] = { "utility" },
   },
 
   -- Plugins without a valid category are listed under this name.

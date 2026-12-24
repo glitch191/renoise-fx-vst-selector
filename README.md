@@ -35,6 +35,8 @@ each one does.
   Drive.
   Guesses are marked "Needs review"; plugins with an opaque name stay in
   "Uncategorized".
+- **Your own tags**, with colors, and a search that combines tags: type
+  "freeware compressor" to list the plugins that have both tags.
 - **Editor**: change the category, needs, vendor and description of any
   plugin, add your own note and a rating from 1 to 5 stars. Your edits always
   win over the catalog, and "Reset to catalog" brings the original back.
@@ -107,6 +109,12 @@ Open it from the context menu, from **Tools > FX VST Selector > Open
 Browser...**, or with a key binding (see below).
 
 - Type anywhere in the window to search. All words must match.
+- Words that are tags become colored pills, and every one of them must
+  match: "freeware compressor" becomes (freeware) (compressor), "melda
+  compressor" becomes melda (compressor). Tags are your own tags, the type of
+  plugin (compressor, eq, reverb, delay...), the needs (warmth, clean up...)
+  and "favorites" for your Renoise favorites. A plugin whose name has a word
+  starting with the tag matches too. Click a pill to remove it.
 - Typos are tolerated: "balckhole" finds Blackhole, "tapedelay" finds Tape
   Delay. A word found nowhere as typed is compared with plugin names, vendors,
   categories and needs, by edit distance (missing, extra, wrong or swapped
@@ -130,10 +138,13 @@ edits them:
 
 - vendor, category, "Also in" (a second category), rating;
 - needs, as check boxes;
+- **My tags**: your own tags, separated by commas (20 per plugin, 24
+  characters each). They appear as colored pills; click one to search for
+  it. **Tag color** changes the color of a tag for every plugin;
 - description (120 characters at most) and your own note.
 
 Changes are saved at once. **Reset to catalog** drops your edits of the
-catalog fields; your note and rating are kept. Entries marked "Needs review"
+catalog fields; your note, rating and own tags are kept. Entries marked "Needs review"
 are cautious guesses, either from the catalog or, when the panel says
 "Category guessed from name", from the keyword rules: correct them, and they
 stop being marked.
@@ -146,7 +157,7 @@ section, one that only works while the DSP chain has the keyboard focus.
 
 ## Your data
 
-Your edits, notes, ratings, usage counters and settings are stored in a single
+Your edits, tags, notes, ratings, usage counters and settings are stored in a single
 file, outside the tool folder, so that updating the tool or Renoise keeps them:
 
 | System  | Location |
@@ -212,6 +223,7 @@ tool/                    The tool itself; its content is the .xrnx file
     grouping.lua         Merges VST and VST3 builds into plugin entries
     merge.lua            Combines plugins, catalog and user data
     search.lua           Search and filters
+    tags.lua             The user's own tags, colors and tag search
     fuzzy.lua            Edit distance used to tolerate typos
     menu_layout.lua      Context menu entries
     guess.lua            Category guess from a name
@@ -221,6 +233,7 @@ tool/                    The tool itself; its content is the .xrnx file
     taxonomy.lua         Categories and needs
     catalog.lua          Plugin descriptions (first entries)
     catalog_vendors.lua  More plugin descriptions, grouped by vendor
+    tag_colors.lua       Colors offered for the user's own tags
     keywords.lua         Rules that guess a category from a name
 tests/
   run.lua                Unit tests of the pure logic and of the catalog

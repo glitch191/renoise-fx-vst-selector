@@ -192,6 +192,13 @@ function app.set_field(record, field, value)
   refresh()
 end
 
+-- Choose the color of one of the user's own tags (nil: automatic).
+function app.set_tag_color(tag, color)
+  merge.set_tag_color(app.user, tag, color)
+  save_user()
+  refresh()
+end
+
 function app.reset(record)
   merge.reset(app.user, record.id)
   save_user()
