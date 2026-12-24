@@ -374,6 +374,13 @@ press("down")
 press("return")
 check(track.devices[#track.devices] == "Audio/Effects/VST3/A2"
   or track.devices[song.selected_track_device_index] == "Audio/Effects/VST3/A2", "Enter inserts the selection")
+button("Clear filters").notifier()
+type_text("balckhole")
+check(text_starting("No exact match: 1 of 35 plugins"), "a typo finds the closest plugin")
+local inserted = #track.devices
+press("return")
+check(#track.devices == inserted + 1
+  and track.devices[song.selected_track_device_index] == "Audio/Effects/VST3/A1", "Enter inserts the closest plugin")
 type_text("zzz")
 check(text_starting("No plugin matches these filters"), "empty state message")
 press("back")

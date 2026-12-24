@@ -50,6 +50,7 @@ local state = {
   favorites_only = false,
   needs_review = false,
   results = {},
+  fuzzy = false,
   offset = 0,
   selected_key = nil,
 }
@@ -229,6 +230,9 @@ local function update_count()
     views.count.text = "No effect plugin found. Load a song, then use Rescan plugins."
   elseif shown == 0 then
     views.count.text = "No plugin matches these filters. Clear filters to see all."
+  elseif state.fuzzy then
+    views.count.text = ("No exact match: %d of %d plugins with a similar spelling, closest first")
+      :format(shown, total)
   else
     views.count.text = ("%d of %d plugins"):format(shown, total)
   end
@@ -364,9 +368,13 @@ end
 
 -- Filter again and redraw everything. keep_position keeps the scroll offset.
 local function update_all(keep_position)
-  state.results = search.filter(app.records, criteria())
+  state.results, state.fuzzy = search.filter(app.records, criteria())
   if not keep_position then
     state.offset = 0
+    if state.fuzzy then
+      -- Results are sorted by closeness: Enter should insert the closest.
+      state.selected_key = nil
+    end
   end
   clamp_offset()
   if not selected_result_index() then
@@ -511,7 +519,7 @@ end
 local function build_filters()
   views.search = vb:textfield {
     width = 240,
-    tooltip = "Search in names, vendors, descriptions, notes and tags. All words must match.",
+    tooltip = "Search in names, vendors, descriptions, notes and tags. All words must match. Typos are tolerated.",
     notifier = function(value)
       if not updating then
         state.query = value

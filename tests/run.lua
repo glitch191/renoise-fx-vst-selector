@@ -438,6 +438,12 @@ do
   end
   local per_run_ms = (os.clock() - started) * 1000 / runs
   check(per_run_ms < 50, ("filtering 500 records takes %.2f ms"):format(per_run_ms))
+  started = os.clock()
+  for _ = 1, runs do
+    search.filter(many_records, { query = "plugni nubmer" })
+  end
+  local typo_ms = (os.clock() - started) * 1000 / runs
+  check(typo_ms < 50, ("filtering 500 records with typos takes %.2f ms"):format(typo_ms))
   print(("Filtering 500 records: %.3f ms per run"):format(per_run_ms))
 end
 
@@ -648,6 +654,51 @@ do
   end
   print(("Keyword guesses on catalog names: %d of %d names guessed, %d correct (%.0f %%)")
     :format(tried, total, hits, 100 * hits / math.max(tried, 1)))
+end
+
+--------------------------------------------------------------------------------
+-- fuzzy search
+
+do
+  local fuzzy = require("core.fuzzy")
+  equal(fuzzy.distance("kitten", "sitting", 3), 3, "classic distance")
+  equal(fuzzy.distance("same", "same", 0), 0, "no edit")
+  equal(fuzzy.distance("form", "from", 1), 1, "a swap of neighbors is one edit")
+  equal(fuzzy.distance("abc", "abd", 0), nil, "above the limit")
+  equal(fuzzy.distance("", "ab", 2), 2, "empty word")
+  equal(fuzzy.distance("blakh", "blackhole", 1, "prefix"), 1, "prefix mode")
+  equal(fuzzy.distance("vintagverb", "valhallavintageverb", 2, "substring"), 1, "substring mode")
+  equal(fuzzy.max_distance(2), 0, "no typo in 2 letters")
+  equal(fuzzy.max_distance(3), 1, "one typo from 3 letters")
+  equal(fuzzy.max_distance(5), 1, "one typo up to 5 letters")
+  equal(fuzzy.max_distance(6), 2, "two typos from 6 letters")
+
+  local list = {}
+  for i, name in ipairs({ "Eventide: Blackhole", "UVI: Tape Color", "UVI: Tape Delay", "BABY Audio: Crystalline",
+    "Tokyo Dawn Labs: TDR Kotelnikov", "Blue Cat Audio: Blue Cat's Chorus 4", "Roland: JUNO-60 CHORUS" }) do
+    list[i] = info("Audio/Effects/VST3/F" .. i, name)
+  end
+  local typo_records = merge.resolve(grouping.build(list), merge.index_catalog(catalog),
+    merge.new_user_data(), shipped_taxonomy)
+  local function find_first(query, extra)
+    local criteria = extra or {}
+    criteria.query = query
+    local result, is_fuzzy = search.filter(typo_records, criteria)
+    return result[1] and result[1].name, is_fuzzy, #result
+  end
+  equal(find_first("blackhle"), "Blackhole", "missing letter")
+  equal(find_first("balckhole"), "Blackhole", "swapped letters")
+  equal(find_first("BLACKHOOLE"), "Blackhole", "extra letter, any case")
+  equal(find_first("crystaline"), "Crystalline", "missing double letter")
+  equal(find_first("tapedelay"), "Tape Delay", "missing space")
+  equal(find_first("tdr kotlnikov"), "TDR Kotelnikov", "one exact word and one typo")
+  equal(select(2, find_first("blackhle")), true, "a typo is reported")
+  equal(select(2, find_first("blackhole")), false, "an exact word is not a typo")
+  equal(select(3, find_first("blackhole")), 1, "an exact word brings no similar plugin")
+  equal(select(3, find_first("xqzw")), 0, "an unrelated word finds nothing")
+  equal(select(3, find_first("bq")), 0, "a two letter word tolerates no typo")
+  equal(find_first("blackhole", { vendor = "UVI" }), nil, "other filters do not turn an exact word into a typo")
+  equal(find_first("tpae", { vendor = "UVI" }), "Tape Color", "a typo works with the other filters")
 end
 
 print(("%d passed, %d failed"):format(passed, failed))

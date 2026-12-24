@@ -36,3 +36,6 @@ scripting terminal (start Renoise with the `--scripting-dev` argument, then
     stays fully visible, without clipped or overlapping text.
 15. Every effect plugin appears once (VST and VST3 builds merged), with no
     instrument and no native Renoise device.
+16. Typos: in the browser, type "balckhole" and "tapedelay". The closest plugin
+    comes first, the line above the list says "No exact match", and Enter
+    inserts the first result.

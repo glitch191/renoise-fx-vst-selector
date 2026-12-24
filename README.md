@@ -107,6 +107,12 @@ Open it from the context menu, from **Tools > FX VST Selector > Open
 Browser...**, or with a key binding (see below).
 
 - Type anywhere in the window to search. All words must match.
+- Typos are tolerated: "balckhole" finds Blackhole, "tapedelay" finds Tape
+  Delay. A word found nowhere as typed is compared with plugin names, vendors,
+  categories and needs, by edit distance (missing, extra, wrong or swapped
+  letters): 1 edit for 3 to 5 letters, 2 from 6 letters, none below. The
+  closest plugins come first. Correctly typed words never bring approximate
+  results.
 - **Up** and **Down** move the selection, **Page Up** and **Page Down** move by
   a page, **Enter** inserts the selected plugin, **Esc** clears the search and
   then closes the window.
@@ -206,6 +212,7 @@ tool/                    The tool itself; its content is the .xrnx file
     grouping.lua         Merges VST and VST3 builds into plugin entries
     merge.lua            Combines plugins, catalog and user data
     search.lua           Search and filters
+    fuzzy.lua            Edit distance used to tolerate typos
     menu_layout.lua      Context menu entries
     guess.lua            Category guess from a name
     textfit.lua          Shortens texts to the width of their column

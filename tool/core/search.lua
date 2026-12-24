@@ -5,6 +5,7 @@
 ]]
 
 local names = require("core.names")
+local fuzzy = require("core.fuzzy")
 
 local M = {}
 
@@ -17,8 +18,49 @@ function M.tokens(query)
   return tokens
 end
 
+local function split_words(text, list)
+  for word in names.fold(text):gmatch("[^%s%p]+") do
+    list[#list + 1] = word
+  end
+  return list
+end
+
+-- Words a typo is compared with: the plugin name first (also as one joined
+-- word, so that "tapedelay" finds "Tape Delay"), then the vendor,
+-- categories and needs. Descriptions and notes are left out: their many
+-- words would bring unrelated plugins.
+local function fuzzy_words(record)
+  local name = split_words(record.name, {})
+  name[#name + 1] = table.concat(name)
+  local other = split_words(table.concat({
+    record.vendor, record.category, record.sub, record.secondary,
+    table.concat(record.tags, " "),
+  }, " "), {})
+  return { name = name, other = other }
+end
+
+-- How far a record is from a misspelled word: its edit distance, plus a
+-- half when only the vendor, category or needs match. Nil when too far.
+local function fuzzy_cost(words, token)
+  local in_name = fuzzy.closest(token, words.name)
+  local elsewhere = fuzzy.closest(token, words.other)
+  if elsewhere then
+    elsewhere = elsewhere + 0.5
+  end
+  if in_name and elsewhere then
+    return math.min(in_name, elsewhere)
+  end
+  return in_name or elsewhere
+end
+
 --[[
-  Returns the records that match every criterion, in their original order.
+  Returns the records that match every criterion, and whether some query
+  word was matched approximately.
+
+  A query word found as typed in at least one plugin is matched exactly.
+  Only a word found nowhere is taken for a typo and matched by edit distance
+  (see core/fuzzy.lua). Records keep their original order, except that
+  with a typo the closest ones come first.
 
   criteria (all optional):
     query          text; every word must be found (name, vendor, description,
@@ -40,9 +82,26 @@ function M.filter(records, criteria)
   local vendor = criteria.vendor
   local min_rating = criteria.min_rating or 0
 
-  local result = {}
-  for _, record in ipairs(records) do
+  -- Words that appear in no plugin at all, whatever the other filters.
+  local misspelled, any_misspelled = {}, false
+  for _, token in ipairs(tokens) do
+    local found = false
+    for _, record in ipairs(records) do
+      if record.haystack:find(token, 1, true) then
+        found = true
+        break
+      end
+    end
+    if not found then
+      misspelled[token] = true
+      any_misspelled = true
+    end
+  end
+
+  local result, costs, positions = {}, {}, {}
+  for position, record in ipairs(records) do
     local keep = true
+    local cost = 0
 
     if category and category ~= "" then
       if sub and sub ~= "" then
@@ -73,8 +132,16 @@ function M.filter(records, criteria)
       end
     end
     if keep then
+      local words = any_misspelled and fuzzy_words(record) or nil
       for _, token in ipairs(tokens) do
-        if not record.haystack:find(token, 1, true) then
+        if misspelled[token] then
+          local token_cost = fuzzy_cost(words, token)
+          if not token_cost then
+            keep = false
+            break
+          end
+          cost = cost + token_cost
+        elseif not record.haystack:find(token, 1, true) then
           keep = false
           break
         end
@@ -83,9 +150,20 @@ function M.filter(records, criteria)
 
     if keep then
       result[#result + 1] = record
+      costs[record] = cost
+      positions[record] = position
     end
   end
-  return result
+
+  if any_misspelled then
+    table.sort(result, function(a, b)
+      if costs[a] ~= costs[b] then
+        return costs[a] < costs[b]
+      end
+      return positions[a] < positions[b]
+    end)
+  end
+  return result, any_misspelled and #result > 0
 end
 
 -- Sorted list of the distinct vendors of a record list.
