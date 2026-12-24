@@ -6,7 +6,8 @@
 
     1. the installed plugins (see grouping.lua),
     2. the shipped catalog (data/catalog.lua),
-    3. the user data (edits, notes, ratings, usage counters).
+    3. the user data (edits, notes, ratings, usage counters) and the user's
+       tags, which have their own file (see tag_data.lua).
 
   User edits always win over the catalog. User data layout:
 
@@ -15,20 +16,22 @@
       settings = { preferred_format = "VST3" | "VST", <option> = false, ... },
       plugins = {
         [plugin id] = {
-          overrides = { vendor, category, sub, secondary, tag, tags,
-                        description },
+          overrides = { vendor, category, sub, secondary, tags, description },
           note = "", rating = 0,
-          custom_tags = { "freeware", ... },
         },
       },
-      tag_colors = { [folded custom tag] = "Blue" },
       usage = { [plugin key] = { count = 3, last = "2026-11-15 21:04:11" } },
     }
+
+  An exported file, or a data file that is older than the tags file, also has
+  custom_tags and overrides.tag in the plugin entries, and tag_colors. They
+  are read and kept here, but only tag_transfer.lua uses them.
 ]]
 
 local names = require("core.names")
 local guess = require("core.guess")
 local tags_lib = require("core.tags")
+local tag_data = require("core.tag_data")
 local library_lib = require("core.library")
 
 local M = {}
@@ -111,7 +114,6 @@ function M.new_user_data()
       open_editor = false, insert_at_end = false,
     },
     plugins = {},
-    tag_colors = {},
     usage = {},
   }
 end
@@ -193,11 +195,13 @@ function M.sanitize_user(data)
   end
 
   if type(data.tag_colors) == "table" then
+    local colors = {}
     for tag, color in pairs(data.tag_colors) do
       if type(tag) == "string" and tags_lib.is_color(color) then
-        clean.tag_colors[tag] = color
+        colors[tag] = color
       end
     end
+    clean.tag_colors = next(colors) and colors or nil
   end
 
   if type(data.usage) == "table" then
@@ -224,7 +228,8 @@ local function plugin_entry(user, id)
   return entry
 end
 
-local function prune(user, id)
+-- Drop the entry of a plugin when nothing is left in it.
+function M.prune(user, id)
   local entry = user.plugins[id]
   if entry and not next(entry.overrides) and not entry.note and not entry.rating
     and not entry.custom_tags then
@@ -233,10 +238,8 @@ local function prune(user, id)
 end
 
 -- Set one editable field of a plugin. Catalog fields (vendor, category,
--- sub, secondary, tag, tags, description) are stored as overrides, note,
--- rating and custom_tags (a list, or text separated by commas) as plain
--- values. For tag, "" means no main tag and nil goes back to the default.
--- Returns true when the field name is valid.
+-- sub, secondary, tags, description) are stored as overrides, note and
+-- rating as plain values. Returns true when the field name is valid.
 function M.set_field(user, id, field, value)
   local entry = plugin_entry(user, id)
   if field == "note" then
@@ -245,38 +248,28 @@ function M.set_field(user, id, field, value)
   elseif field == "rating" then
     local rating = math.floor(tonumber(value) or 0)
     entry.rating = (rating >= 1 and rating <= 5) and rating or nil
-  elseif field == "custom_tags" then
-    local custom = tags_lib.clean(value)
-    entry.custom_tags = (#custom > 0) and custom or nil
-  elseif field == "tag" then
-    entry.overrides.tag = value and (tags_lib.clean(value)[1] or "") or nil
+
   elseif field == "tags" then
     entry.overrides.tags = clean_tags(value)
   elseif field == "description" then
     entry.overrides.description = names.trim(value):sub(1, M.MAX_DESCRIPTION)
-  elseif OVERRIDE_FIELDS[field] then
+  elseif field ~= "tag" and OVERRIDE_FIELDS[field] then
     entry.overrides[field] = names.trim(value)
   else
-    prune(user, id)
+    M.prune(user, id)
     return false
   end
-  prune(user, id)
+  M.prune(user, id)
   return true
 end
 
--- Choose the color of a custom tag. Anything but a known color name goes
--- back to the automatic color.
-function M.set_tag_color(user, tag, color)
-  user.tag_colors[names.fold(tag)] = tags_lib.is_color(color) and color or nil
-end
-
--- Drop the catalog overrides of a plugin. Note, rating and custom tags are
--- kept.
+-- Drop the catalog overrides of a plugin. Note and rating are kept, and so
+-- are tags that still have to move to the tags file.
 function M.reset(user, id)
   local entry = user.plugins[id]
   if entry then
-    entry.overrides = {}
-    prune(user, id)
+    entry.overrides = { tag = entry.overrides.tag }
+    M.prune(user, id)
   end
 end
 
@@ -327,7 +320,9 @@ end
 -- library (optional, see core/library.lua): gives the default tag of the
 -- known plugins. One that is not in the catalog gets the category and the
 -- description of its tag.
-function M.resolve(plugins, catalog_index, user, taxonomy, keywords, library)
+--
+-- user_tags (optional, see tag_data.lua): the user's own tags and main tags.
+function M.resolve(plugins, catalog_index, user, taxonomy, keywords, library, user_tags)
   local tax = M.index_taxonomy(taxonomy)
   local records = {}
 
@@ -335,6 +330,7 @@ function M.resolve(plugins, catalog_index, user, taxonomy, keywords, library)
     local entry = catalog_index[names.normalize(plugin.name)]
     local stored = user.plugins[plugin.id] or { overrides = {} }
     local over = stored.overrides
+    local chosen = user_tags and user_tags.plugins[tag_data.key("Effect", plugin.id)] or {}
     local usage = user.usage[plugin.key]
 
     local known, right_vendor = nil, false
@@ -383,7 +379,7 @@ function M.resolve(plugins, catalog_index, user, taxonomy, keywords, library)
     -- Search tags from the finer categories, before they are grouped.
     local coarse = (taxonomy.types or {})[pick("category", "")] or {}
     local default_tag = known and known.tag or (guessed and guessed.tag) or coarse[1] or ""
-    local main_tag = over.tag or default_tag
+    local main_tag = chosen.tag or default_tag
     local types = {}
     if main_tag ~= "" then
       types[1] = main_tag
@@ -415,7 +411,10 @@ function M.resolve(plugins, catalog_index, user, taxonomy, keywords, library)
       end
     end
 
-    local edited = next(over) ~= nil
+    local edited = chosen.tag ~= nil
+    for field in pairs(over) do
+      edited = edited or field ~= "tag"
+    end
     local record = {
       id = plugin.id,
       key = plugin.key,
@@ -433,7 +432,7 @@ function M.resolve(plugins, catalog_index, user, taxonomy, keywords, library)
       default_tag = default_tag,
       tags = tags,
       types = types,
-      custom_tags = stored.custom_tags or {},
+      custom_tags = chosen.custom_tags or {},
       description = pick("description", ""),
       -- An entry edited by the user counts as reviewed.
       needs_review = (not edited)

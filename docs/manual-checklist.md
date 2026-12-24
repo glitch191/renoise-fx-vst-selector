@@ -47,8 +47,16 @@ scripting terminal (start Renoise with the `--scripting-dev` argument, then
     pills appear next to the plugin count, only
     plugins with both tags are listed. Click a pill to remove it. The list and
     the detail panel keep the same height, and the window fits the screen.
-
 18. Main tag: select a known plugin: "Main tag" shows its default, for example
     "fet compressor" for a 1176. Choose another tag: the search finds the
     plugin under the new tag only. Choose the first one again, or click
     "Reset to catalog": the default is back.
+19. Tags file: after the first start, your tags, main tags and colors are still
+    there. `%APPDATA%\Renoise\com.glitch191.PluginTags\tags.json` holds them,
+    and `userdata.before-tags-file.json` is next to `userdata.json`.
+20. Tags changed elsewhere: with the window open, edit a tag in `tags.json` with
+    a text editor, then use "Open Browser..." again: the list and the detail
+    panel show the change.
+21. Damaged tags file: copy `tags.json`, delete its last character, then open the
+    browser: a message appears in the status bar, notes and ratings still work,
+    and the file is not changed. Put the copy back.

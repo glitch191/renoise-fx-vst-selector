@@ -80,8 +80,11 @@ local function write_file(path, text)
   if not file then
     return false, err
   end
-  file:write(text)
-  file:close()
+  local written, write_err = file:write(text)
+  local closed, close_err = file:close()
+  if not written or not closed then
+    return false, write_err or close_err
+  end
   return true
 end
 
@@ -154,6 +157,15 @@ function M.save(data)
     return false, tostring(text)
   end
   return write_file(M.path, text)
+end
+
+-- Copy the data file, as it is on disk, to another name in the same folder.
+function M.backup(name)
+  local text, err = read_file(M.path)
+  if not text then
+    return false, err
+  end
+  return write_file(M.dir .. name, text)
 end
 
 -- Write the user data to a file chosen by the user.

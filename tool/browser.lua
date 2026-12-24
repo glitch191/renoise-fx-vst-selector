@@ -262,7 +262,7 @@ local function set_pill(pill, tag, custom, tooltip)
     local room = W_PILL - BUTTON_PADDING - textfit.width(REMOVE_MARK)
     pill.text = textfit.fit(tag, room) .. REMOVE_MARK
     pill.tooltip = tag .. ". " .. tooltip
-    pill.color = custom and tags_lib.color(tag, app.user.tag_colors) or "button_back"
+    pill.color = custom and tags_lib.color(tag, app.tag_data.tag_colors) or "button_back"
   end
 end
 
@@ -340,7 +340,7 @@ local function update_detail()
     views.d_color.active = #custom > 0
     views.d_color.value = 1
     if state.color_tag then
-      local chosen = app.user.tag_colors[names.fold(state.color_tag)]
+      local chosen = app.tag_data.tag_colors[names.fold(state.color_tag)]
       views.d_color.value = index_of(tags_lib.COLOR_NAMES, chosen, 0) + 1
     end
 
@@ -597,27 +597,15 @@ local function add_tags(text)
   if updating or not record or #new == 0 then
     return
   end
-  local all = {}
-  for _, list in ipairs({ record.custom_tags, new }) do
-    for _, tag in ipairs(list) do
-      all[#all + 1] = tag
-    end
-  end
   -- The color choice below the tags follows the tag just added.
   state.color_tag = new[#new]
-  edit("custom_tags", all)
+  app.add_tags(record, new)
 end
 
 local function remove_tag(index)
   local record = selected_record()
   if record and record.custom_tags[index] then
-    local rest = {}
-    for i, tag in ipairs(record.custom_tags) do
-      if i ~= index then
-        rest[#rest + 1] = tag
-      end
-    end
-    edit("custom_tags", rest)
+    app.remove_tag(record, record.custom_tags[index])
   end
 end
 
@@ -910,12 +898,7 @@ local function build_detail()
       if updating or not record then
         return
       end
-      local tag = (index > 1) and main_tag_items[index] or ""
-      -- Choosing the default again drops the replacement.
-      if tag == record.default_tag then
-        tag = nil
-      end
-      app.set_field(record, "tag", tag)
+      app.set_main_tag(record, (index > 1) and main_tag_items[index] or "")
     end,
   }
   views.d_rating = vb:popup {

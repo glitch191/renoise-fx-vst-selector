@@ -141,7 +141,7 @@ local vb_meta = {
 }
 
 local dialog = nil
-local prompt_answer = "Replace"
+local prompt_answer, prompt_text = "Replace", nil
 local write_path, read_path
 
 renoise = {
@@ -160,7 +160,7 @@ renoise = {
       show_status = function(_, message) statuses[#statuses + 1] = message end,
       show_warning = function(_, message) messages[#messages + 1] = message end,
       show_error = function(_, message) messages[#messages + 1] = message end,
-      show_prompt = function() return prompt_answer end,
+      show_prompt = function(_, _, message) prompt_text = message return prompt_answer end,
       prompt_for_filename_to_write = function() return write_path end,
       prompt_for_filename_to_read = function() return read_path end,
       show_custom_dialog = function(_, title, content, key_handler)
@@ -177,9 +177,26 @@ renoise = {
 -- Run
 
 -- Start from a clean data file. The bundle path is not in the usual place,
--- so the data file falls back to the bundle folder.
+-- so the data file and the tags file fall back to the bundle folder.
 os.execute((separator == "\\" and 'mkdir "%s" 2>nul' or 'mkdir -p "%s"'):format(tool.bundle_path))
-os.remove(tool.bundle_path .. "userdata.json")
+local user_path = tool.bundle_path .. "userdata.json"
+local tags_path = tool.bundle_path .. "tags.json"
+local backup_path = tool.bundle_path .. "userdata.before-tags-file.json"
+os.remove(tags_path)
+os.remove(backup_path)
+local function read_text(path)
+  local file = io.open(path, "rb")
+  local text = file and file:read("*a")
+  if file then file:close() end
+  return text
+end
+local function write_text(path, text)
+  local file = io.open(path, "wb")
+  file:write(text)
+  file:close()
+end
+-- Data of an earlier version, with a tag to move to the tags file.
+write_text(user_path, '{"version":1,"plugins":{"nobody|mystery box":{"overrides":{},"custom_tags":["moved tag"]}}}')
 do
   local manifest = io.open("tool/manifest.xml", "rb"):read("*a")
   local copy = io.open(tool.bundle_path .. "manifest.xml", "wb")
@@ -188,6 +205,9 @@ do
 end
 
 dofile("tool/main.lua")
+check((read_text(tags_path) or ""):find("moved tag", 1, true), "old tags are moved to the tags file")
+check(not read_text(user_path):find("moved tag", 1, true), "old tags left the user data")
+check((read_text(backup_path) or ""):find("moved tag", 1, true), "the user data was backed up")
 
 local function count_entries(prefix)
   local n = 0
@@ -527,12 +547,82 @@ do
   button("Clear filters").notifier()
 end
 
+-- The tags file changes elsewhere while the window is open.
+do
+  local json = require("core.json")
+  local open = menu_entries["Main Menu:Tools:FX VST Selector:Open Browser..."]
+  local function pill(text)
+    for _, view in ipairs(find_views(dialog.content, "button")) do
+      if view.text == text .. "  x" and view.visible ~= false then return view end
+    end
+  end
+  type_text("mystery")
+  check(pill("moved tag"), "the moved tag is shown")
+  local key = "Effect|nobody|mystery box"
+  local data = json.decode(read_text(tags_path))
+  data.plugins[key].custom_tags = { "elsewhere" }
+  data.plugins[key].tag = "fuzz"
+  data.plugins["Instrument|a|b"] = { custom_tags = { "lead" } }
+  write_text(tags_path, json.encode(data))
+  check(not pill("elsewhere"), "nothing changes until the window is opened again")
+  open()
+  check(pill("elsewhere") and not pill("moved tag"), "opening again shows the change")
+  check(button("Reset to catalog").active, "a main tag alone can be reset")
+  data.plugins[key].custom_tags = { "elsewhere", "later" }
+  write_text(tags_path, json.encode(data))
+  pill("elsewhere").notifier()
+  check(pill("later") and not pill("elsewhere"), "removing a tag keeps one added elsewhere")
+  button("Reset to catalog").notifier()
+  data = json.decode(read_text(tags_path))
+  check(data.plugins[key].tag == nil and data.plugins[key].custom_tags[1] == "later",
+    "reset drops the main tag and keeps own tags")
+  check(not button("Reset to catalog").active, "nothing left to reset")
+  check(data.plugins["Instrument|a|b"], "instrument entries are kept")
+
+  -- A file that cannot be used: a message, and the tool still works.
+  local good = read_text(tags_path)
+  for _, text in ipairs({ "{ damaged", '{"version":2}' }) do
+    write_text(tags_path, text)
+    open()
+    check(statuses[#statuses]:find("could not read the tags", 1, true), "a message in the status bar")
+    check(pill("later"), "the tags already read are still shown")
+    pill("later").notifier()
+    check(statuses[#statuses]:find("could not save the tags", 1, true), "a refused change is reported")
+    find_views(dialog.content, "multiline_textfield")[2].notifier("note " .. #text)
+    check(read_text(user_path):find("note " .. #text, 1, true), "notes are still saved")
+    local shown = #messages
+    write_path = temp .. "selecta-smoke-export.json"
+    read_path = write_path
+    button("Export data").notifier()
+    button("Import data").notifier()
+    check(#messages == shown + 1 and messages[#messages]:find("Nothing was changed", 1, true), "the import is refused")
+    check(read_text(tags_path) == text, "the file is left alone")
+  end
+  write_text(tags_path, good)
+  open()
+  button("Clear filters").notifier()
+end
+
 -- Export, then import into the running tool.
 write_path = temp .. "selecta-smoke-export.json"
 read_path = write_path
 button("Export data").notifier()
 check(io.open(write_path, "rb") ~= nil, "export writes a file")
-button("Import data").notifier()
+check(read_text(write_path):find("later", 1, true), "the export holds the tags")
+do
+  local json = require("core.json")
+  local data = json.decode(read_text(tags_path))
+  data.plugins["Effect|nobody|mystery box"] = nil
+  data.plugins["Effect|someone|new"] = { custom_tags = { "added" } }
+  write_text(tags_path, json.encode(data))
+  button("Import data").notifier()
+  data = json.decode(read_text(tags_path))
+  check(prompt_text:find("tags", 1, true), "the question mentions the tags")
+  check(data.plugins["Effect|nobody|mystery box"].custom_tags[1] == "later", "the import restores the tags")
+  check(data.plugins["Effect|someone|new"] == nil, "the import replaces the tags")
+  check(data.plugins["Instrument|a|b"], "the import keeps instrument entries")
+  check(not read_text(user_path):find("custom_tags", 1, true), "imported tags do not go to the user data")
+end
 button("Rescan plugins").notifier()
 read_path = "tool/manifest.xml"
 button("Import data").notifier()
@@ -545,7 +635,9 @@ check(tool.app_idle_observable.count() <= 1, "at most one pending idle notifier"
 tool.app_idle_observable.fire()
 check(tool.app_idle_observable.count() == 0, "no idle notifier while idle")
 
-os.remove(tool.bundle_path .. "userdata.json")
+os.remove(user_path)
+os.remove(tags_path)
+os.remove(backup_path)
 os.remove(tool.bundle_path .. "manifest.xml")
 
 print(failures == 0 and "smoke test passed" or (failures .. " smoke checks failed"))

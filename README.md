@@ -166,23 +166,40 @@ section, one that only works while the DSP chain has the keyboard focus.
 
 ## Your data
 
-Your edits, tags, notes, ratings, usage counters and settings are stored in a single
-file, outside the tool folder, so that updating the tool or Renoise keeps them:
+Your data is stored in two files, outside the tool folder, so that updating the
+tool or Renoise keeps them:
+
+- `com.glitch191.RenoiseFxVstSelecta/userdata.json`: your edits, notes, ratings,
+  usage counters and settings;
+- `com.glitch191.PluginTags/tags.json`, the tags file: your own tags, the main
+  tags you chose and the tag colors.
+
+Both folders are in Renoise's configuration folder:
 
 | System  | Location |
 | ------- | -------- |
-| Windows | `%APPDATA%\Renoise\com.glitch191.RenoiseFxVstSelecta\userdata.json` |
-| macOS   | `~/Library/Preferences/Renoise/com.glitch191.RenoiseFxVstSelecta/userdata.json` (not tested) |
-| Linux   | `~/.config/Renoise/com.glitch191.RenoiseFxVstSelecta/userdata.json` (not tested) |
+| Windows | `%APPDATA%\Renoise\` |
+| macOS   | `~/Library/Preferences/Renoise/` (not tested) |
+| Linux   | `~/.config/Renoise/` (not tested) |
 
-If that folder cannot be created, the file is written inside the tool folder
-instead. If the file is damaged, the tool renames it to
+The tags file is created by the first tag you add, and read again each time the
+browser is opened. If it is damaged or was written by a newer version, it is
+left as it is: a message appears in the status bar and tags cannot be changed
+until the file is repaired or removed.
+
+Tags saved by an earlier version are moved to the tags file at the first start.
+The previous data is kept next to `userdata.json`, as
+`userdata.before-tags-file.json`.
+
+If a folder cannot be created, its file is written inside the tool folder
+instead. If `userdata.json` is damaged, the tool renames it to
 `userdata.corrupt-<date>.json`, shows a warning and starts again from the
 catalog.
 
 To back up or move your data, use **Export Data...** and **Import Data...** in
-the browser or in **Tools > FX VST Selector**. Importing replaces your current
-data, after a confirmation.
+the browser or in **Tools > FX VST Selector**. The exported file
+also holds your tags and their colors. Importing replaces your current data,
+including the tags of your effects and all tag colors, after a confirmation.
 
 ## Changing the catalog and the categories
 
@@ -232,12 +249,16 @@ tool/                    The tool itself; its content is the .xrnx file
   browser.lua            Browser window and editor
   devices.lua            Device list and insertion (Renoise API)
   storage.lua            User data file, export and import
+  tag_file.lua           Reads and changes the tags file
+  tag_migration.lua      Moves the tags of earlier versions to the tags file
   core/                  Pure Lua logic, no Renoise API (tested)
     names.lua            Name normalization, vendor and format detection
     grouping.lua         Merges VST and VST3 builds into plugin entries
     merge.lua            Combines plugins, catalog and user data
     search.lua           Search and filters
     tags.lua             The user's own tags, colors and tag search
+    tag_data.lua         Content of the tags file and changes to it
+    tag_transfer.lua     Tags in exports, imports and older data
     fuzzy.lua            Edit distance used to tolerate typos
     menu_layout.lua      Context menu entries
     library.lua          Default tag of a plugin

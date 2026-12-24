@@ -730,11 +730,14 @@ do
   local tag_user = merge.new_user_data()
   local grouped = grouping.build(list)
   local function id_of(name) return find(grouped, name).id end
-  merge.set_field(tag_user, id_of("MCompressor"), "custom_tags", "Freeware")
-  merge.set_field(tag_user, id_of("MEqualizer"), "custom_tags", "freeware, vocals")
-  merge.set_field(tag_user, id_of("DC1A"), "custom_tags", "freeware")
+  local tag_data = require("core.tag_data")
+  local user_tags = tag_data.new()
+  local function key_of(name) return "Effect|" .. id_of(name) end
+  tag_data.add_tags(user_tags, key_of("MCompressor"), "Freeware")
+  tag_data.add_tags(user_tags, key_of("MEqualizer"), "freeware, vocals")
+  tag_data.add_tags(user_tags, key_of("DC1A"), "freeware")
   local function resolved()
-    return merge.resolve(grouped, merge.index_catalog(catalog), tag_user, shipped_taxonomy)
+    return merge.resolve(grouped, merge.index_catalog(catalog), tag_user, shipped_taxonomy, nil, nil, user_tags)
   end
   local tagged = resolved()
   local function names_for(query, criteria)
@@ -769,17 +772,20 @@ do
 
   -- Storage.
   equal(joined(tags.custom_list(tagged)), "freeware|vocals", "own tags in use")
-  merge.set_tag_color(tag_user, "Freeware", "Teal")
-  merge.set_tag_color(tag_user, "vocals", "Nope")
-  local copy = merge.sanitize_user(json.decode(json.encode(tag_user)))
-  equal(json.encode(copy), json.encode(tag_user), "own tags and colors survive saving")
+  tag_data.set_color(user_tags, "Freeware", "Teal")
+  tag_data.set_color(user_tags, "vocals", "Nope")
+  local copy = tag_data.sanitize(json.decode(json.encode(user_tags)))
+  equal(joined(copy.plugins[key_of("MEqualizer")].custom_tags), "freeware|vocals", "own tags survive saving")
   equal(copy.tag_colors.freeware, "Teal", "chosen color is kept")
   equal(copy.tag_colors.vocals, nil, "unknown color is dropped")
+  merge.set_field(tag_user, id_of("DC1A"), "category", "Modulation")
   merge.reset(tag_user, id_of("DC1A"))
   equal(joined(find(resolved(), "DC1A").custom_tags), "freeware", "reset keeps own tags")
   check(not find(resolved(), "DC1A").edited, "own tags do not count as an edit of the catalog")
-  merge.set_field(tag_user, id_of("DC1A"), "custom_tags", " , ")
-  equal(tag_user.plugins[id_of("DC1A")], nil, "removing every tag prunes the entry")
+  tag_data.remove_tag(user_tags, key_of("DC1A"), "FREEWARE")
+  equal(user_tags.plugins[key_of("DC1A")], nil, "removing every tag prunes the entry")
+  check(not merge.set_field(tag_user, id_of("DC1A"), "tag", "x"), "the user data takes no main tag")
+  check(not merge.set_field(tag_user, id_of("DC1A"), "custom_tags", "x"), "the user data takes no own tag")
 end
 
 --------------------------------------------------------------------------------
@@ -848,8 +854,10 @@ do
     info("Audio/Effects/VST3/L7", "Eventide: Spring"),
   })
   local tag_user = merge.new_user_data()
+  local tag_data = require("core.tag_data")
+  local user_tags = tag_data.new()
   local function resolved()
-    return merge.resolve(grouped, merge.index_catalog(catalog), tag_user, shipped_taxonomy, keywords, index)
+    return merge.resolve(grouped, merge.index_catalog(catalog), tag_user, shipped_taxonomy, keywords, index, user_tags)
   end
   local function by_path(id)
     for _, record in ipairs(resolved()) do
@@ -869,19 +877,194 @@ do
 
   -- Replacing the default tag.
   local comp = by_path("L1")
-  merge.set_field(tag_user, comp.id, "tag", " My FET ")
+  local comp_key = "Effect|" .. comp.id
+  tag_data.set_main_tag(user_tags, comp_key, "my fet")
   equal(by_path("L1").tag, "my fet", "the user's main tag replaces the default")
+  check(by_path("L1").edited, "a chosen main tag can be reset")
   equal(by_path("L1").default_tag, "fet compressor", "the default is still known")
   check(tags.has(by_path("L1"), "my fet") and not tags.has(by_path("L1"), "fet compressor"), "search uses the new tag")
-  equal(json.encode(merge.sanitize_user(json.decode(json.encode(tag_user)))), json.encode(tag_user), "it survives saving")
-  merge.set_field(tag_user, comp.id, "tag", "")
+  equal(json.encode(tag_data.sanitize(json.decode(json.encode(user_tags)))), json.encode(user_tags), "it survives saving")
+  tag_data.set_main_tag(user_tags, comp_key, "")
   equal(by_path("L1").tag, "", "the main tag can be removed")
-  merge.set_field(tag_user, comp.id, "tag", nil)
+  tag_data.set_main_tag(user_tags, comp_key, nil)
   equal(by_path("L1").tag, "fet compressor", "back to the default")
-  equal(tag_user.plugins[comp.id], nil, "nothing is stored for the default")
-  merge.set_field(tag_user, comp.id, "tag", "limiter")
-  merge.reset(tag_user, comp.id)
-  equal(by_path("L1").tag, "fet compressor", "reset restores the default tag")
+  check(not by_path("L1").edited, "nothing left to reset")
+  equal(user_tags.plugins[comp_key], nil, "nothing is stored for the default")
+end
+
+--------------------------------------------------------------------------------
+-- tags file (in a temporary folder)
+
+do
+  local tag_data = require("core.tag_data")
+  local tag_transfer = require("core.tag_transfer")
+  local tag_file = require("tag_file")
+  local tag_migration = require("tag_migration")
+  local function joined(list) return table.concat(list, "|") end
+  local separator = package.config:sub(1, 1)
+  local dir = (os.getenv("TEMP") or os.getenv("TMPDIR") or ".") .. separator
+
+  tag_file.init("C:\\Users\\someone\\AppData\\Roaming\\Renoise\\V3.5.4\\Scripts\\Tools\\com.example.Tool.xrnx\\", dir)
+  equal(tag_file.path, "C:\\Users\\someone\\AppData\\Roaming\\Renoise\\com.glitch191.PluginTags\\tags.json",
+    "place of the tags file")
+  tag_file.init("", dir)
+  equal(tag_file.path, dir .. "tags.json", "fallback folder")
+
+  storage.dir = dir
+  storage.path = dir .. "selecta-test-userdata.json"
+  tag_file.path = dir .. "selecta-test-tags.json"
+  local backup_path = dir .. tag_migration.BACKUP_NAME
+  local function put(path, text)
+    local file = io.open(path, "wb")
+    file:write(text)
+    file:close()
+  end
+  local function content(path)
+    local file = io.open(path, "rb")
+    local text = file and file:read("*a")
+    if file then file:close() end
+    return text
+  end
+  local function clear()
+    os.remove(storage.path)
+    os.remove(tag_file.path)
+    os.remove(backup_path)
+  end
+  clear()
+
+  -- Missing file.
+  equal(json.encode(tag_file.load()), json.encode(tag_data.new()), "missing file: no tags, no error")
+  equal(content(tag_file.path), nil, "reading does not create the file")
+
+  -- Something else changes the file between two changes.
+  tag_file.update(function(d) tag_data.add_tags(d, "Effect|a|b", "one") end)
+  local other = json.decode(content(tag_file.path))
+  other.plugins["Instrument|x|y"] = { custom_tags = { "lead" }, tag = "" }
+  other.plugins["Effect|a|b"].custom_tags = { "one", "elsewhere" }
+  other.tag_colors.lead = "Teal"
+  put(tag_file.path, json.encode(other))
+  local instrument = json.encode(other.plugins["Instrument|x|y"])
+  local data = tag_file.update(function(d) tag_data.add_tags(d, "Effect|a|b", "two") end)
+  equal(joined(data.plugins["Effect|a|b"].custom_tags), "one|elsewhere|two", "both changes are kept")
+  data = tag_file.update(function(d) tag_data.remove_tag(d, "Effect|a|b", "one") end)
+  equal(joined(data.plugins["Effect|a|b"].custom_tags), "elsewhere|two", "only one tag is removed")
+  equal(json.encode(tag_file.load().plugins["Instrument|x|y"]), instrument, "instrument entries are kept")
+  equal(tag_file.load().tag_colors.lead, "Teal", "other colors are kept")
+
+  -- Files that cannot be used are left alone, also by the migration.
+  local old_text = json.encode({
+    version = 1, settings = { preferred_format = "VST" },
+    plugins = {
+      ["a|b"] = { overrides = { category = "EQ", tag = "tape delay" }, note = "kept", custom_tags = { "old", "Two" } },
+      ["c|d"] = { overrides = { tag = "" }, custom_tags = { "old" } },
+      ["e|f"] = { overrides = {}, custom_tags = { "old" } },
+    },
+    tag_colors = { old = "Blue", lead = "Red" },
+    usage = {},
+  })
+  for label, text in pairs({ damaged = "{ not json", empty = "", newer = '{"version":2,"plugins":{}}' }) do
+    clear()
+    put(tag_file.path, text)
+    put(storage.path, old_text)
+    equal(tag_file.load(), nil, label .. " file is refused")
+    equal(tag_file.update(function() end), nil, label .. " file cannot be changed")
+    local moving = storage.load()
+    equal(tag_migration.run(moving), false, label .. " file: nothing is moved")
+    check(tag_migration.pending(moving), label .. " file: the tags stay in the user data")
+    equal(content(tag_file.path), text, label .. " file is left alone")
+    equal(content(storage.path), old_text, label .. " file: the user data is left alone")
+  end
+
+  -- Migration into an existing file: nothing is erased, the file wins.
+  clear()
+  put(storage.path, old_text)
+  put(tag_file.path, json.encode({
+    version = 1,
+    plugins = {
+      ["Effect|a|b"] = { custom_tags = { "two", "new" }, tag = "spring reverb" },
+      ["Instrument|x|y"] = other.plugins["Instrument|x|y"],
+    },
+    tag_colors = { lead = "Teal" },
+  }))
+  local mine = storage.load()
+  local moved, left_out = tag_migration.run(mine)
+  check(moved and left_out == 0, "the tags are moved")
+  data = tag_file.load()
+  equal(joined(data.plugins["Effect|a|b"].custom_tags), "two|new|old", "tags are merged without duplicates")
+  equal(data.plugins["Effect|a|b"].tag, "spring reverb", "the main tag of the file wins")
+  equal(data.plugins["Effect|c|d"].tag, "", "no main tag is a choice too")
+  equal(data.tag_colors.old, "Blue", "a color is moved")
+  equal(data.tag_colors.lead, "Teal", "the color of the file wins")
+  equal(json.encode(data.plugins["Instrument|x|y"]), instrument, "migration keeps instrument entries")
+  equal(content(backup_path), old_text, "the previous user data is backed up")
+  local saved_text = content(storage.path)
+  check(not saved_text:find("custom_tags", 1, true) and not saved_text:find("tag_colors", 1, true)
+    and not saved_text:find("tape delay", 1, true), "the tags left the user data")
+  equal(mine.plugins["a|b"].overrides.category, "EQ", "other edits stay")
+  equal(mine.plugins["a|b"].note, "kept", "notes stay")
+  equal(mine.settings.preferred_format, "VST", "settings stay")
+  equal(mine.plugins["e|f"], nil, "entries with only tags are dropped")
+
+  -- Only once: a removed tag does not come back.
+  tag_file.update(function(d) tag_data.remove_tag(d, "Effect|c|d", "old") end)
+  local before = content(tag_file.path)
+  equal(tag_migration.run(storage.load()), true, "nothing left to move")
+  equal(content(tag_file.path), before, "a removed tag does not come back")
+
+  -- The tags file cannot be written: nothing is lost, and the next try works.
+  clear()
+  put(storage.path, old_text)
+  local good_path = tag_file.path
+  tag_file.path = dir .. "selecta-no-such-folder" .. separator .. "tags.json"
+  mine = storage.load()
+  equal(tag_migration.run(mine), false, "a failed write is reported")
+  check(tag_migration.pending(mine) and tag_migration.pending(storage.load()), "the tags are still in the user data")
+  merge.set_field(mine, "a|b", "note", "changed")
+  merge.reset(mine, "a|b")
+  storage.save(mine)
+  tag_file.path = good_path
+  equal(tag_migration.run(storage.load()), true, "the next try works")
+  equal(tag_file.load().plugins["Effect|a|b"].tag, "tape delay", "the main tag was not lost")
+  equal(storage.load().plugins["a|b"].note, "changed", "later edits are kept")
+
+  -- The user data cannot be written: the tags are not moved either.
+  clear()
+  put(storage.path, old_text)
+  mine = storage.load()
+  local real_save = storage.save
+  storage.save = function() return false, "read only" end
+  equal(tag_migration.run(mine), false, "read-only user data is reported")
+  storage.save = real_save
+  equal(content(tag_file.path), nil, "nothing was written")
+
+  -- More tags than a plugin can have.
+  local full = tag_data.new()
+  tag_data.add_tags(full, "Effect|a|b", "1,2,3,4,5,6,7,8")
+  local more = tag_data.new()
+  tag_data.add_tags(more, "Effect|a|b", "8,9,10,11")
+  equal(tag_transfer.merge(full, more), 2, "tags without room are counted")
+
+  -- Export and import.
+  local export_path = dir .. "selecta-test-export.json"
+  storage.export(tag_transfer.embed(mine, data), export_path)
+  local exported = storage.import(export_path)
+  local tags = tag_transfer.extract(exported)
+  equal(joined(tags.plugins["Effect|a|b"].custom_tags), "two|new|old", "an export holds the tags")
+  equal(tags.plugins["Effect|a|b"].tag, "spring reverb", "an export holds the main tags")
+  equal(tags.tag_colors.lead, "Teal", "an export holds the colors")
+  equal(tags.plugins["Instrument|x|y"], nil, "an export holds effects only")
+  equal(exported.plugins["a|b"].note, "kept", "an export holds the notes")
+  put(export_path, old_text)
+  tags = tag_transfer.extract(storage.import(export_path))
+  equal(tags.plugins["Effect|a|b"].tag, "tape delay", "an older export is still readable")
+  local target = tag_data.sanitize(other)
+  tag_transfer.replace(target, tags)
+  equal(joined(target.plugins["Effect|a|b"].custom_tags), "old|two", "an import replaces the tags")
+  equal(target.tag_colors.lead, "Red", "an import replaces the colors")
+  equal(json.encode(target.plugins["Instrument|x|y"]), instrument, "an import keeps instrument entries")
+  equal(tag_transfer.extract(merge.new_user_data()), nil, "an export without tags")
+  os.remove(export_path)
+  clear()
 end
 
 print(("%d passed, %d failed"):format(passed, failed))

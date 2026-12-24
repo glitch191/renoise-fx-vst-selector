@@ -7,14 +7,20 @@
   vendor, favorites, rating), descriptions and an editor.
 
   This file wires the pure logic (core/), the shipped data (data/), the
-  user data (storage.lua) and the Renoise API together.
+  user data (storage.lua), the tags file (tag_file.lua) and the Renoise API together.
 ]]
 
 local grouping = require("core.grouping")
 local merge = require("core.merge")
 local menu_layout = require("core.menu_layout")
 local library = require("core.library")
+local json = require("core.json")
+local tag_data = require("core.tag_data")
+local tag_transfer = require("core.tag_transfer")
 local storage = require("storage")
+local tag_file = require("tag_file")
+local tag_migration = require("tag_migration")
+local tags_lib = require("core.tags")
 local devices = require("devices")
 local taxonomy = require("data.taxonomy")
 local catalog = require("data.catalog")
@@ -37,6 +43,8 @@ local app = {
   default_tags = tag_library.names,
   records = {},
   user = merge.new_user_data(),
+  -- The user's tags (see core/tag_data.lua).
+  tag_data = tag_data.new(),
   listeners = {},
 }
 
@@ -65,6 +73,34 @@ local function save_user()
   if not ok then
     status("could not save your data (" .. tostring(err) .. ").")
   end
+end
+
+local function tags_status(action, err)
+  status(("could not %s the tags in %s (%s)."):format(action, tag_file.path, tostring(err)))
+end
+
+-- Read the tags file again. When it cannot be used, the tags already read
+-- are kept and the file is left alone. Tags still in the user data are moved
+-- to the file first; until that works they are only shown. Returns whether
+-- the tags changed, and whether the file could be used.
+local function load_tags()
+  local before = json.encode(app.tag_data)
+  local moved, result = tag_migration.run(app.user)
+  local data, err = tag_file.load()
+  if data then
+    app.tag_data = data
+  end
+  if not moved then
+    tag_transfer.merge(app.tag_data, tag_transfer.extract(app.user))
+    tags_status("move", result)
+  elseif not data then
+    tags_status("read", err)
+  elseif result > 0 then
+    renoise.app():show_warning(("%s\n\n%d of your tags did not fit in the tags file: a plugin can have %d tags.\n\n"
+      .. "Your previous data is kept in:\n%s"):format(TOOL_NAME, result, tags_lib.MAX_TAGS,
+      storage.dir .. tag_migration.BACKUP_NAME))
+  end
+  return json.encode(app.tag_data) ~= before, moved and data ~= nil
 end
 
 local function notify()
@@ -145,7 +181,8 @@ end
 -- Recompute the records from the last scanned device list and user data.
 local function update_records()
   local plugins = grouping.build(last_infos, app.user.settings.preferred_format)
-  app.records = merge.resolve(plugins, catalog_index, app.user, taxonomy, keywords, tag_library)
+  app.records = merge.resolve(plugins, catalog_index, app.user, taxonomy, keywords, tag_library,
+    app.tag_data)
 end
 
 local function refresh()
@@ -195,17 +232,55 @@ function app.set_field(record, field, value)
   refresh()
 end
 
+-- Make one change to the tags file (see core/tag_data.lua).
+local function change_tags(change)
+  -- Tags that still have to move go first, so that they cannot undo the
+  -- change later.
+  if tag_migration.pending(app.user) then
+    load_tags()
+  end
+  if not tag_migration.pending(app.user) then
+    local data, err = tag_file.update(change)
+    if data then
+      app.tag_data = data
+    else
+      tags_status("save", err)
+    end
+  end
+  refresh()
+end
+
+function app.add_tags(record, new)
+  change_tags(function(data) tag_data.add_tags(data, tag_transfer.key(record.id), new) end)
+end
+
+function app.remove_tag(record, tag)
+  change_tags(function(data) tag_data.remove_tag(data, tag_transfer.key(record.id), tag) end)
+end
+
+-- tag: "" for no main tag. Choosing the default again drops the replacement.
+function app.set_main_tag(record, tag)
+  if tag == record.default_tag then
+    tag = nil
+  end
+  change_tags(function(data) tag_data.set_main_tag(data, tag_transfer.key(record.id), tag) end)
+end
+
 -- Choose the color of one of the user's own tags (nil: automatic).
 function app.set_tag_color(tag, color)
-  merge.set_tag_color(app.user, tag, color)
-  save_user()
-  refresh()
+  change_tags(function(data) tag_data.set_color(data, tag, color) end)
 end
 
 function app.reset(record)
   merge.reset(app.user, record.id)
   save_user()
-  refresh()
+  load_tags()
+  local entry = app.tag_data.plugins[tag_transfer.key(record.id)]
+  if entry and entry.tag then
+    app.set_main_tag(record, record.default_tag)
+  else
+    refresh()
+  end
 end
 
 function app.set_preferred_format(format)
@@ -231,9 +306,15 @@ function app.export_data()
   if not path or path == "" then
     return
   end
-  local ok, err = storage.export(app.user, path)
+  -- The tags file may have changed since it was read.
+  local changed, usable = load_tags()
+  if changed then
+    refresh()
+  end
+  local ok, err = storage.export(tag_transfer.embed(app.user, app.tag_data), path)
   if ok then
-    status("data exported to " .. path)
+    status("data exported to " .. path .. (usable and ""
+      or ". The tags file could not be used: check the tags in this export."))
   else
     renoise.app():show_error(("Could not export the data to:\n%s\n\n%s\n\nChoose a folder you can write to.")
       :format(path, tostring(err)))
@@ -252,11 +333,22 @@ function app.import_data()
     return
   end
   local choice = renoise.app():show_prompt("Import data",
-    "Replace your current edits, notes, ratings and usage counters with the imported file?",
+    "Replace your current edits, notes, ratings and usage counters with the imported file?\n\n"
+      .. "The tags of your effects and all tag colors are replaced too.",
     { "Replace", "Cancel" })
   if choice ~= "Replace" then
     return
   end
+  -- The tags go first: when they cannot be written, nothing is imported.
+  local new_tags = tag_transfer.extract(data) or tag_data.new()
+  local saved, tags_err = tag_file.update(function(current) tag_transfer.replace(current, new_tags) end)
+  if not saved then
+    renoise.app():show_error(("Could not import:\n%s\n\nThe tags could not be saved in:\n%s\n\n%s\n\nNothing was changed.")
+      :format(path, tag_file.path, tostring(tags_err)))
+    return
+  end
+  tag_transfer.strip(data)
+  app.tag_data = saved
   app.user = data
   save_user()
   refresh()
@@ -268,8 +360,12 @@ function app.open_browser()
     browser = require("browser")
     browser.init(app)
   end
+  -- The tags file may have changed since the last time.
+  local changed = load_tags()
   if #app.records == 0 then
     app.rescan(true)
+  elseif changed then
+    refresh()
   end
   browser.show()
 end
@@ -280,6 +376,7 @@ end
 app.version = read_version()
 
 storage.init(tool.bundle_path, TOOL_ID)
+tag_file.init(tool.bundle_path, storage.dir)
 do
   local data, warning = storage.load()
   app.user = data
@@ -287,6 +384,7 @@ do
     renoise.app():show_warning(TOOL_NAME .. "\n\n" .. warning)
   end
 end
+load_tags()
 
 tool:add_menu_entry { name = MAIN_MENU .. ":Open Browser...", invoke = function() app.open_browser() end }
 tool:add_menu_entry { name = MAIN_MENU .. ":Rescan Plugins", invoke = function() app.rescan() end }
