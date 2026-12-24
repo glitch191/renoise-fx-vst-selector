@@ -74,7 +74,8 @@ local category_items, secondary_items = {}, {}
 local vendor_items = { "All vendors" }
 -- First item of the two tag lists, which act as "pick one to add it".
 local FILTER_TAG, CHOOSE_TAG = "Filter by tag...", "Choose a tag..."
-local tag_items, own_tag_items = { FILTER_TAG }, { CHOOSE_TAG }
+local NO_TAG = "None"
+local tag_items, own_tag_items, main_tag_items = { FILTER_TAG }, { CHOOSE_TAG }, { NO_TAG }
 
 local RATING_FILTER_ITEMS = { "Any rating", "1 star or more", "2 stars or more", "3 stars or more",
   "4 stars or more", "5 stars" }
@@ -301,6 +302,7 @@ local function update_detail()
     views.d_category.active = has
     views.d_sub.active = has
     views.d_secondary.active = has
+    views.d_main_tag.active = has
     views.d_rating.active = has
     views.d_description.active = has
     views.d_note.active = has
@@ -314,9 +316,15 @@ local function update_detail()
     views.d_new_tag.active = has_room
     views.d_add_tag.active = has_room
     own_tag_items = { CHOOSE_TAG }
-    for _, tag in ipairs(tags_lib.custom_list(app.records)) do
-      if not (has and has_own_tag(record, tag)) then
-        own_tag_items[#own_tag_items + 1] = tag
+    -- The user's own tags first, then the default ones.
+    local offered = {}
+    for _, list in ipairs({ tags_lib.custom_list(app.records), app.default_tags }) do
+      for _, tag in ipairs(list) do
+        local key = names.fold(tag)
+        if not offered[key] and not (has and (record.tag == tag or has_own_tag(record, tag))) then
+          offered[key] = true
+          own_tag_items[#own_tag_items + 1] = tag
+        end
       end
     end
     views.d_choose_tag.items = own_tag_items
@@ -342,6 +350,7 @@ local function update_detail()
       views.d_path.text = ""
       views.d_path.tooltip = ""
       views.d_vendor.value = ""
+      views.d_main_tag.value = 1
       views.d_description.text = ""
       views.d_note.text = ""
       return
@@ -377,6 +386,7 @@ local function update_detail()
     views.d_sub.items = subs
     views.d_sub.value = index_of(subs, record.sub, 1)
     views.d_secondary.value = index_of(secondary_items, record.secondary, 1)
+    views.d_main_tag.value = index_of(main_tag_items, record.tag, 1)
     views.d_rating.value = record.rating + 1
 
     views.d_description.text = record.description
@@ -453,9 +463,25 @@ local function update_tag_filter()
   for _, tag in ipairs(built_in) do
     tag_items[#tag_items + 1] = tag
   end
+
+  -- Choices for the main tag of a plugin: every known tag.
+  main_tag_items = {}
+  local seen = {}
+  for _, list in ipairs({ app.default_tags, tag_items }) do
+    for _, tag in ipairs(list) do
+      if tag ~= FILTER_TAG and not seen[tag] then
+        seen[tag] = true
+        main_tag_items[#main_tag_items + 1] = tag
+      end
+    end
+  end
+  table.sort(main_tag_items, names.less)
+  table.insert(main_tag_items, 1, NO_TAG)
+
   quietly(function()
     views.f_tag.items = tag_items
     views.f_tag.value = 1
+    views.d_main_tag.items = main_tag_items
   end)
 end
 
@@ -876,6 +902,22 @@ local function build_detail()
       edit("secondary", (index > 1) and secondary_items[index] or "")
     end,
   }
+  views.d_main_tag = vb:popup {
+    width = field_width, items = main_tag_items,
+    tooltip = "What the plugin is. Known plugins have one by default: choose another one to replace it.",
+    notifier = function(index)
+      local record = selected_record()
+      if updating or not record then
+        return
+      end
+      local tag = (index > 1) and main_tag_items[index] or ""
+      -- Choosing the default again drops the replacement.
+      if tag == record.default_tag then
+        tag = nil
+      end
+      app.set_field(record, "tag", tag)
+    end,
+  }
   views.d_rating = vb:popup {
     width = field_width, items = RATING_ITEMS,
     notifier = function(index) edit("rating", index - 1) end,
@@ -916,7 +958,7 @@ local function build_detail()
   }
   views.d_choose_tag = vb:popup {
     width = field_width, items = { CHOOSE_TAG },
-    tooltip = "Add a tag you already use on another plugin",
+    tooltip = "Add a tag from the list: the ones you already use come first",
     notifier = function(index)
       if not updating and index > 1 then
         add_tags(own_tag_items[index])
@@ -965,7 +1007,7 @@ local function build_detail()
   }
   views.d_reset = vb:button {
     text = "Reset to catalog", width = 120, height = renoise.ViewBuilder.DEFAULT_DIALOG_BUTTON_HEIGHT,
-    tooltip = "Drop your edits of the catalog fields. Your note, rating and own tags are kept.",
+    tooltip = "Drop your edits of the catalog fields and of the main tag. Your note, rating and own tags are kept.",
     notifier = function()
       local record = selected_record()
       if record then
@@ -986,6 +1028,7 @@ local function build_detail()
     vb:row { label("Category"), views.d_category },
     vb:row { visible = has_subs, label("Sub-category"), views.d_sub },
     vb:row { label("Also in"), views.d_secondary },
+    vb:row { label("Main tag"), views.d_main_tag },
     vb:row { label("Rating"), views.d_rating },
     vb:row {
       vb:text { text = "My tags", font = "bold", width = W_LABEL },

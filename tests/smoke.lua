@@ -458,11 +458,11 @@ do
     return n, last
   end
   local new_tag = view_with_tooltip("textfield", "Type a new tag")
-  local choose = view_with_tooltip("popup", "already use on another plugin")
+  local choose = view_with_tooltip("popup", "already use come first")
 
   button("Clear filters").notifier()
   type_text("balckhole")
-  check(choose.active == false, "no existing tag to choose yet")
+  check(#choose.items > 100, "the default tags can be chosen")
   new_tag.notifier("Freeware")
   check(new_tag.value == "", "the field is empty again after adding a tag")
   new_tag.notifier("big hall, freeware")
@@ -473,7 +473,7 @@ do
   local _, vocals = visible_pills("vocals")
   vocals.notifier()
   check(visible_pills("vocals") == 0 and visible_pills("freeware") == 1, "clicking a tag removes only that one")
-  check(choose.active == false, "tags the plugin already has are not offered")
+  check(not pick(choose, "freeware"), "tags the plugin already has are not offered")
 
   -- Reuse a tag on another plugin.
   button("Clear filters").notifier()
@@ -508,11 +508,21 @@ do
   reverb.notifier()
   check(visible_pills("reverb") == 0, "clicking a pill removes it from the search")
 
+  -- Replace the main tag, then go back to the default.
+  button("Clear filters").notifier()
+  type_text("balckhole")
+  local main_tag = view_with_tooltip("popup", "Known plugins have one by default")
+  check(main_tag.items[main_tag.value] == "ambient reverb", "default main tag")
+  pick(main_tag, "shimmer reverb")
+  check(main_tag.items[main_tag.value] == "shimmer reverb" and button("Reset to catalog").active, "main tag replaced")
+  pick(main_tag, "ambient reverb")
+  check(main_tag.items[main_tag.value] == "ambient reverb" and not button("Reset to catalog").active, "default main tag is back")
+
   -- A plugin with the largest number of tags shows them all.
   button("Clear filters").notifier()
   type_text("balckhole")
-  new_tag.notifier("a1,a2,a3,a4,a5,a6,a7,a8,a9,b1,b2,b3")
-  check(visible_pills("b1") == 1 and visible_pills("b2") == 0, "twelve tags at most, all shown")
+  new_tag.notifier("a1,a2,a3,a4,a5,a6,a7,b1,b2,b3")
+  check(visible_pills("b1") == 0 and visible_pills("a7") == 1, "nine tags at most, all shown")
   check(new_tag.active == false, "no more tag can be added")
   button("Clear filters").notifier()
 end

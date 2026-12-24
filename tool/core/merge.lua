@@ -15,7 +15,8 @@
       settings = { preferred_format = "VST3" | "VST", <option> = false, ... },
       plugins = {
         [plugin id] = {
-          overrides = { vendor, category, sub, secondary, tags, description },
+          overrides = { vendor, category, sub, secondary, tag, tags,
+                        description },
           note = "", rating = 0,
           custom_tags = { "freeware", ... },
         },
@@ -28,6 +29,7 @@
 local names = require("core.names")
 local guess = require("core.guess")
 local tags_lib = require("core.tags")
+local library_lib = require("core.library")
 
 local M = {}
 
@@ -43,6 +45,7 @@ M.MAX_DESCRIPTION = 120
 local OVERRIDE_FIELDS = {
   vendor = "string", category = "string", sub = "string",
   secondary = "string", tags = "table", description = "string",
+  tag = "string",
 }
 
 --------------------------------------------------------------------------------
@@ -160,6 +163,8 @@ function M.sanitize_user(data)
             if type(value) == kind then
               if field == "tags" then
                 value = clean_tags(value)
+              elseif field == "tag" then
+                value = tags_lib.clean(value)[1] or ""
               elseif field == "description" then
                 value = value:sub(1, M.MAX_DESCRIPTION)
               end
@@ -228,8 +233,10 @@ local function prune(user, id)
 end
 
 -- Set one editable field of a plugin. Catalog fields (vendor, category,
--- sub, secondary, tags, description) are stored as overrides, note, rating
--- and custom_tags (a list, or text separated by commas) as plain values. Returns true when the field name is valid.
+-- sub, secondary, tag, tags, description) are stored as overrides, note,
+-- rating and custom_tags (a list, or text separated by commas) as plain
+-- values. For tag, "" means no main tag and nil goes back to the default.
+-- Returns true when the field name is valid.
 function M.set_field(user, id, field, value)
   local entry = plugin_entry(user, id)
   if field == "note" then
@@ -241,6 +248,8 @@ function M.set_field(user, id, field, value)
   elseif field == "custom_tags" then
     local custom = tags_lib.clean(value)
     entry.custom_tags = (#custom > 0) and custom or nil
+  elseif field == "tag" then
+    entry.overrides.tag = value and (tags_lib.clean(value)[1] or "") or nil
   elseif field == "tags" then
     entry.overrides.tags = clean_tags(value)
   elseif field == "description" then
@@ -299,12 +308,14 @@ end
   Returns one record per installed plugin:
     {
       id, key, name, vendor, path, format, paths, is_favorite, is_bridged,
-      category, sub, secondary, tags, types, custom_tags, description,
+      category, sub, secondary, tag, default_tag, tags, types, custom_tags,
+      description,
       needs_review,
       note, rating, use_count, last_used,
       in_catalog, guessed, edited, haystack,
     }
-  sub and secondary are "" when unset. Categories, sub-categories and tags
+  tag is the main tag of the plugin: the user's choice, or default_tag.
+  sub, secondary and the tags are "" when unset. Categories, sub-categories and tags
   that do not exist in the taxonomy are dropped; a plugin without a valid
   category lands in taxonomy.uncategorized.
 ]]
@@ -312,7 +323,11 @@ end
 -- keywords (optional, see data/keywords.lua): when given, a plugin that is
 -- not in the catalog gets a category guessed from its name. Such a record
 -- has guessed = true and needs_review = true until the user edits it.
-function M.resolve(plugins, catalog_index, user, taxonomy, keywords)
+--
+-- library (optional, see core/library.lua): gives the default tag of the
+-- known plugins. One that is not in the catalog gets the category and the
+-- description of its tag.
+function M.resolve(plugins, catalog_index, user, taxonomy, keywords, library)
   local tax = M.index_taxonomy(taxonomy)
   local records = {}
 
@@ -322,12 +337,30 @@ function M.resolve(plugins, catalog_index, user, taxonomy, keywords)
     local over = stored.overrides
     local usage = user.usage[plugin.key]
 
-    -- Without a catalog entry, fall back on a guess from the name.
-    local guessed = nil
-    if not entry then
+    local known, right_vendor = nil, false
+    if library then
+      known, right_vendor = library_lib.find(library, plugin.name, plugin.vendor, entry ~= nil)
+      -- Two vendors can use the same name: the right one wins over the
+      -- catalog entry of the other.
+      if entry and right_vendor and entry.vendor
+        and not library_lib.same_vendor(entry.vendor, plugin.vendor)
+        and not library_lib.same_vendor(entry.vendor, known.vendor) then
+        entry = nil
+      end
+    end
+
+    -- Without a catalog entry, use the library, then a guess from the name.
+    local guessed, from_library = nil, nil
+    if not entry and known then
+      local info = library.tags[known.tag]
+      from_library = {
+        category = info.category, description = info.description, vendor = known.vendor,
+        tags = keywords and keywords.tags[info.category] or nil,
+      }
+    elseif not entry then
       guessed = guess.from_name(plugin.name, keywords)
     end
-    local source = entry or guessed
+    local source = entry or from_library or guessed
 
     local function pick(field, fallback)
       if over[field] ~= nil then
@@ -342,16 +375,24 @@ function M.resolve(plugins, catalog_index, user, taxonomy, keywords)
     local vendor = over.vendor
     if not vendor or vendor == "" then
       vendor = plugin.vendor
-      if vendor == "Unknown" and entry and entry.vendor then
-        vendor = entry.vendor
+      if vendor == "Unknown" and source and source.vendor then
+        vendor = source.vendor
       end
     end
 
     -- Search tags from the finer categories, before they are grouped.
+    local coarse = (taxonomy.types or {})[pick("category", "")] or {}
+    local default_tag = known and known.tag or (guessed and guessed.tag) or coarse[1] or ""
+    local main_tag = over.tag or default_tag
     local types = {}
+    if main_tag ~= "" then
+      types[1] = main_tag
+    end
     for _, field in ipairs({ "category", "secondary" }) do
       for _, tag in ipairs((taxonomy.types or {})[pick(field, "")] or {}) do
-        types[#types + 1] = tag
+        if tag ~= main_tag then
+          types[#types + 1] = tag
+        end
       end
     end
 
@@ -388,6 +429,8 @@ function M.resolve(plugins, catalog_index, user, taxonomy, keywords)
       category = category,
       sub = sub,
       secondary = secondary,
+      tag = main_tag,
+      default_tag = default_tag,
       tags = tags,
       types = types,
       custom_tags = stored.custom_tags or {},
@@ -399,7 +442,7 @@ function M.resolve(plugins, catalog_index, user, taxonomy, keywords)
       rating = stored.rating or 0,
       use_count = usage and usage.count or 0,
       last_used = usage and usage.last or "",
-      in_catalog = entry ~= nil,
+      in_catalog = entry ~= nil or from_library ~= nil,
       guessed = guessed ~= nil and over.category == nil,
       edited = edited,
     }

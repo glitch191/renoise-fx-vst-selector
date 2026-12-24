@@ -13,11 +13,13 @@
 local grouping = require("core.grouping")
 local merge = require("core.merge")
 local menu_layout = require("core.menu_layout")
+local library = require("core.library")
 local storage = require("storage")
 local devices = require("devices")
 local taxonomy = require("data.taxonomy")
 local catalog = require("data.catalog")
 local keywords = require("data.keywords")
+local tag_library = library.build(require("data.tag_list"), require("data.tag_plugins"))
 
 local TOOL_NAME = "FX VST Selector"
 local TOOL_ID = "com.glitch191.RenoiseFxVstSelecta"
@@ -32,6 +34,7 @@ local app = {
   name = TOOL_NAME,
   version = "",
   taxonomy = taxonomy,
+  default_tags = tag_library.names,
   records = {},
   user = merge.new_user_data(),
   listeners = {},
@@ -142,7 +145,7 @@ end
 -- Recompute the records from the last scanned device list and user data.
 local function update_records()
   local plugins = grouping.build(last_infos, app.user.settings.preferred_format)
-  app.records = merge.resolve(plugins, catalog_index, app.user, taxonomy, keywords)
+  app.records = merge.resolve(plugins, catalog_index, app.user, taxonomy, keywords, tag_library)
 end
 
 local function refresh()

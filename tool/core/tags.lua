@@ -6,8 +6,9 @@
 
   A plugin has three kinds of tags:
     custom_tags  the user's own tags, any text ("freeware", "live set")
-    types        what it is ("compressor", "reverb"), from the finer
-                 categories of the catalog (see taxonomy.types)
+    types        what it is: its main tag ("fet compressor"), which has a
+                 default (see data/tag_list.lua), then the tags of its
+                 finer category ("compressor", see taxonomy.types)
     tags         needs ("warmth", "punch"), from the catalog
 
   In a search, each word or group of words that is a tag of some plugin
@@ -22,7 +23,7 @@ local palette = require("data.tag_colors")
 local M = {}
 
 M.MAX_LENGTH = 24
-M.MAX_TAGS = 12
+M.MAX_TAGS = 9
 -- Built-in search tag: plugins that are Renoise favorites.
 M.FAVORITES = "favorites"
 
@@ -186,9 +187,14 @@ end
 
 -- Whether a record meets a tag condition of a search: it carries the tag,
 -- or a word of its name starts with it, so that a plugin called "Color Box"
--- is never hidden from someone typing its name.
+-- is never hidden from someone typing its name. A tag of several words also
+-- matches a description that contains it: "tape delay".
 function M.matches(record, tag)
   if M.has(record, tag) then
+    return true
+  end
+  local folded = names.fold(tag)
+  if folded:find(" ", 1, true) and (record.haystack or ""):find(folded, 1, true) then
     return true
   end
   local name = " " .. names.fold(record.name):gsub("[^%w\128-\255%-]+", " ")

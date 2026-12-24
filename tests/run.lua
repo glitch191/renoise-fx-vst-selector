@@ -782,5 +782,107 @@ do
   equal(tag_user.plugins[id_of("DC1A")], nil, "removing every tag prunes the entry")
 end
 
+--------------------------------------------------------------------------------
+-- default tags
+
+do
+  local library = require("core.library")
+  local tags = require("core.tags")
+  local tag_list = require("data.tag_list")
+  local vendors = require("data.tag_plugins")
+  local keywords = require("data.keywords")
+  local started = os.clock()
+  local index, problems, count = library.build(tag_list, vendors)
+  local seconds = os.clock() - started
+  for _, problem in ipairs(problems) do
+    check(false, problem)
+  end
+  equal(#problems, 0, "the tag library has no contradiction")
+  print(("Tag library: %d tags, %d plugin names, built in %.1f ms"):format(#index.names, count, seconds * 1000))
+
+  local tax = merge.index_taxonomy(shipped_taxonomy)
+  local used = {}
+  for _, found in pairs(index.plugins) do
+    for _, entry in ipairs(found) do used[entry.tag] = true end
+  end
+  for _, entry in ipairs(tag_list) do
+    equal(tags.clean(entry[1])[1], entry[1], "tag is clean: " .. entry[1])
+    check(tax.categories[merge.canonical(shipped_taxonomy, entry[2])] ~= nil, "category of tag " .. entry[1])
+    check(#entry[3] > 0 and #entry[3] <= merge.MAX_DESCRIPTION, "description of tag " .. entry[1])
+    check(used[entry[1]], "tag is used: " .. entry[1])
+  end
+  for category, list in pairs(keywords.finer) do
+    check(shipped_taxonomy.types[category] ~= nil, "finer tags for a known category: " .. category)
+    for _, finer in ipairs(list) do
+      check(index.tags[finer[2]] ~= nil, "finer tag exists: " .. finer[2])
+    end
+  end
+  for _, entry in ipairs(catalog) do
+    for _, name in ipairs(entry.names) do
+      check(library.find(index, name, entry.vendor or "", true) ~= nil, "default tag for " .. name)
+    end
+  end
+
+  -- Matching.
+  local function tag_of(name, vendor)
+    local entry = library.find(index, name, vendor)
+    return entry and entry.tag
+  end
+  equal(tag_of("Pro-Q 4", "FabFilter"), "dynamic eq", "a version is ignored")
+  equal(tag_of("Ozone 12 Equalizer", "iZotope"), "parametric eq", "a version inside the name is ignored")
+  equal(tag_of("UADx Studer A800 Tape Recorder", "Universal Audio (UADx)"), "tape machine", "UADx prefix")
+  equal(tag_of("Valhalla VintageVerb", "Valhalla DSP, LLC"), "vintage digital reverb", "spaces are ignored")
+  equal(tag_of("Rev PLATE-140", "Unknown"), "plate reverb", "no vendor needed")
+  equal(tag_of("Density", "airwindows"), "saturation", "a common name with its vendor")
+  equal(tag_of("Density", "Somebody"), nil, "a common name of another vendor")
+  equal(tag_of("Monitoring", "Unknown"), nil, "a strict vendor is required")
+
+  -- In records.
+  local grouped = grouping.build({
+    info("Audio/Effects/VST3/L1", "Universal Audio: UADx 1176AE Compressor"),
+    info("Audio/Effects/VST3/L2", "Soundtoys: EchoBoy Jr."),
+    info("Audio/Effects/VST/L3", "airwindows: Fracture"),
+    info("Audio/Effects/VST3/L4", "Glitchmachines: Fracture"),
+    info("Audio/Effects/VST3/L5", "Nobody: Dusty Tape Echo"),
+    info("Audio/Effects/VST3/L6", "Nobody: Mystery Box"),
+    info("Audio/Effects/VST3/L7", "Eventide: Spring"),
+  })
+  local tag_user = merge.new_user_data()
+  local function resolved()
+    return merge.resolve(grouped, merge.index_catalog(catalog), tag_user, shipped_taxonomy, keywords, index)
+  end
+  local function by_path(id)
+    for _, record in ipairs(resolved()) do
+      if record.path:find(id, 1, true) then return record end
+    end
+  end
+  equal(by_path("L1").tag, "fet compressor", "default tag of a catalog plugin")
+  equal(by_path("L1").types[2], "compressor", "the general tag is kept")
+  local spring = by_path("L7")
+  equal(spring.category, "Delay and Reverb", "category from the tag")
+  check(#spring.description > 0 and spring.in_catalog and not spring.needs_review, "a library plugin is a known plugin")
+  equal(by_path("L3").tag, "waveshaper", "same name, first vendor")
+  equal(by_path("L3").category, "Dynamics and Drive", "the catalog entry of the other vendor is not used")
+  equal(by_path("L4").tag, "glitch", "same name, second vendor")
+  equal(by_path("L5").tag, "tape delay", "tag guessed from the name")
+  equal(by_path("L6").tag, "", "no tag for an unknown plugin")
+
+  -- Replacing the default tag.
+  local comp = by_path("L1")
+  merge.set_field(tag_user, comp.id, "tag", " My FET ")
+  equal(by_path("L1").tag, "my fet", "the user's main tag replaces the default")
+  equal(by_path("L1").default_tag, "fet compressor", "the default is still known")
+  check(tags.has(by_path("L1"), "my fet") and not tags.has(by_path("L1"), "fet compressor"), "search uses the new tag")
+  equal(json.encode(merge.sanitize_user(json.decode(json.encode(tag_user)))), json.encode(tag_user), "it survives saving")
+  merge.set_field(tag_user, comp.id, "tag", "")
+  equal(by_path("L1").tag, "", "the main tag can be removed")
+  merge.set_field(tag_user, comp.id, "tag", nil)
+  equal(by_path("L1").tag, "fet compressor", "back to the default")
+  equal(tag_user.plugins[comp.id], nil, "nothing is stored for the default")
+  merge.set_field(tag_user, comp.id, "tag", "limiter")
+  merge.reset(tag_user, comp.id)
+  equal(by_path("L1").tag, "fet compressor", "reset restores the default tag")
+end
+
 print(("%d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

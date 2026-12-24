@@ -11,8 +11,9 @@ local names = require("core.names")
 local M = {}
 
 --[[
-  Returns { category = <name>, tags = { ... }, keyword = <pattern> } for
-  the first rule that matches the plugin name, or nil.
+  Returns { category = <name>, tag = <default tag or nil>, tags = { ... },
+  keyword = <pattern> } for the first rule that matches the plugin name, or
+  nil.
 ]]
 function M.from_name(plugin_name, keywords)
   if not keywords then
@@ -27,7 +28,14 @@ function M.from_name(plugin_name, keywords)
         for i, tag in ipairs(keywords.tags[rule.category] or {}) do
           tags[i] = tag
         end
-        return { category = rule.category, tags = tags, keyword = pattern }
+        local tag = nil
+        for _, finer in ipairs((keywords.finer or {})[rule.category] or {}) do
+          if text:find(finer[1]) then
+            tag = finer[2]
+            break
+          end
+        end
+        return { category = rule.category, tag = tag, tags = tags, keyword = pattern }
       end
     end
   end

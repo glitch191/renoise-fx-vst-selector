@@ -47,3 +47,8 @@ scripting terminal (start Renoise with the `--scripting-dev` argument, then
     pills appear next to the plugin count, only
     plugins with both tags are listed. Click a pill to remove it. The list and
     the detail panel keep the same height, and the window fits the screen.
+
+18. Main tag: select a known plugin: "Main tag" shows its default, for example
+    "fet compressor" for a 1176. Choose another tag: the search finds the
+    plugin under the new tag only. Choose the first one again, or click
+    "Reset to catalog": the default is back.

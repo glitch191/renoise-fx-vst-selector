@@ -37,6 +37,9 @@ each one does.
   "Uncategorized".
 - **Your own tags**, with colors, and a search that combines tags: type
   "freeware compressor" to list the plugins that have both tags.
+- **Default tags**: about 3400 plugin names from 200 vendors already have a
+  precise tag, from a list of 150: "fet compressor", "tape delay", "spring
+  reverb", "resonance suppressor"... You can replace it on any plugin.
 - **Editor**: change the category, vendor and description of any
   plugin, add your own note and a rating from 1 to 5 stars. Your edits always
   win over the catalog, and "Reset to catalog" brings the original back.
@@ -111,8 +114,9 @@ Browser...**, or with a key binding (see below).
 - Type anywhere in the window to search. All words must match.
 - Words that are tags become colored pills, and every one of them must
   match: "freeware compressor" becomes (freeware) (compressor), "melda
-  compressor" becomes melda (compressor). Tags are your own tags, the type of
-  plugin (compressor, eq, reverb, delay...), the needs (warmth, clean up...)
+  compressor" becomes melda (compressor). Tags are your own tags, the main tag
+  of each plugin (fet compressor, tape delay...), its type (compressor, eq,
+  reverb, delay...), the needs (warmth, clean up...)
   and "favorites" for your Renoise favorites. A plugin whose name has a word
   starting with the tag matches too. Click a pill to remove it.
 - Typos are tolerated: "balckhole" finds Blackhole, "tapedelay" finds Tape
@@ -139,9 +143,12 @@ Select a plugin in the list. The panel on the right shows its details and
 edits them:
 
 - vendor, category, "Also in" (a second category), rating;
-- **My tags**: your own tags, up to 12 per plugin, shown as colored pills.
-  Type a **New tag** and press Enter, or pick an **Existing tag** you already
-  use elsewhere; repeat for as many as you need. Click a pill to remove that
+- **Main tag**: what the plugin is. Known plugins have one by default; choose
+  another one in the list to replace it, or "None" to remove it. Choosing the
+  default again, or **Reset to catalog**, brings it back;
+- **My tags**: your own tags, up to 9 per plugin, shown as colored pills.
+  Type a **New tag** and press Enter, or pick an **Existing tag** (the ones
+  you already use come first, then the default ones); repeat for as many as you need. Click a pill to remove that
   tag. **Tag color** changes the color of a tag for every plugin;
 - description (120 characters at most) and your own note.
 
@@ -188,6 +195,11 @@ data, after a confirmation.
 - `tool/data/catalog.lua` and `tool/data/catalog_vendors.lua`: one entry per
   plugin, with its names, vendor, category, optional second category, needs
   and description.
+- `tool/data/tag_list.lua` and `tool/data/tag_plugins.lua`: the default tags,
+  and the plugins that get each of them, by vendor. A plugin listed there but
+  not in the catalog gets the category and the description of its tag. Only the
+  Airwindows names were checked against an index of the vendor: corrections
+  are welcome.
 - `tool/data/keywords.lua`: the rules that guess a category from a plugin
   name when the plugin is not in the catalog. Rules are tried in order and
   the first match wins, so specific rules ("tape delay") come before general
@@ -228,6 +240,7 @@ tool/                    The tool itself; its content is the .xrnx file
     tags.lua             The user's own tags, colors and tag search
     fuzzy.lua            Edit distance used to tolerate typos
     menu_layout.lua      Context menu entries
+    library.lua          Default tag of a plugin
     guess.lua            Category guess from a name
     textfit.lua          Shortens texts to the width of their column
     json.lua             JSON encoder and decoder
@@ -235,6 +248,8 @@ tool/                    The tool itself; its content is the .xrnx file
     taxonomy.lua         Categories and needs
     catalog.lua          Plugin descriptions (first entries)
     catalog_vendors.lua  More plugin descriptions, grouped by vendor
+    tag_list.lua         Default tags, with their category and description
+    tag_plugins.lua      Default tag of each known plugin, by vendor
     tag_colors.lua       Colors offered for the user's own tags
     keywords.lua         Rules that guess a category from a name
 tests/
