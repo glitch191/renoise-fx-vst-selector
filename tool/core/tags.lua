@@ -8,7 +8,7 @@
     custom_tags  the user's own tags, any text ("freeware", "live set")
     types        what it is ("compressor", "reverb"), from the finer
                  categories of the catalog (see taxonomy.types)
-    tags         needs ("warmth", "punch"), from the catalog or the user
+    tags         needs ("warmth", "punch"), from the catalog
 
   In a search, each word or group of words that is a tag of some plugin
   becomes a tag condition (shown as a pill), the others stay free text.
@@ -22,7 +22,7 @@ local palette = require("data.tag_colors")
 local M = {}
 
 M.MAX_LENGTH = 24
-M.MAX_TAGS = 20
+M.MAX_TAGS = 12
 -- Built-in search tag: plugins that are Renoise favorites.
 M.FAVORITES = "favorites"
 

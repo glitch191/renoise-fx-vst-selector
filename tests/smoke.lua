@@ -362,14 +362,25 @@ end
 type_text("tape")
 check(text_starting("2 of 35 plugins"), "typing filters the list")
 local popups = find_views(dialog.content, "popup")
-local need_popup
+local tag_popup
 for _, popup in ipairs(popups) do
-  if popup.items[1] == "Any tag" then
-    need_popup = popup
+  if popup.items[1] == "Filter by tag..." then
+    tag_popup = popup
   end
 end
-need_popup.notifier(2) -- "warmth" is the first tag
+local function pick(popup, text)
+  for i, item in ipairs(popup.items) do
+    if item == text then
+      popup.notifier(i)
+      return true
+    end
+  end
+  return false
+end
+check(pick(tag_popup, "warmth"), "the tag filter lists the built-in tags in use")
 check(text_starting("2 of 35 plugins"), "tape plugins tagged warmth")
+check(tag_popup.value == 1, "the tag filter is ready for another tag")
+check(button("warmth  x") ~= nil, "the chosen tag is a pill of the search")
 press("down")
 press("return")
 check(track.devices[#track.devices] == "Audio/Effects/VST3/A2"
@@ -422,32 +433,60 @@ for _, popup in ipairs(popups) do
     popup.notifier(3)
   end
 end
-find_views(dialog.content, "checkbox")[3].value = true
-find_views(dialog.content, "checkbox")[3].notifier(true)
+for _, view in ipairs(find_views(dialog.content, "text")) do
+  check(view.text ~= "Needs", "no needs section")
+end
 check(button("Reset to catalog").active, "edited entry can be reset")
 button("Reset to catalog").notifier()
 
 -- The user's own tags, pills and colors.
 do
-  button("Clear filters").notifier()
-  type_text("balckhole")
-  local own
-  for _, field in ipairs(find_views(dialog.content, "textfield")) do
-    if (field.tooltip or ""):find("Your own tags", 1, true) then
-      own = field
+  local function view_with_tooltip(kind, text)
+    for _, view in ipairs(find_views(dialog.content, kind)) do
+      if (view.tooltip or ""):find(text, 1, true) then
+        return view
+      end
     end
   end
-  own.notifier("Freeware, big hall")
-  button("Clear filters").notifier()
-  local function visible_pills(text)
+  local function visible_pills(tag)
     local n, last = 0, nil
     for _, view in ipairs(find_views(dialog.content, "button")) do
-      if view.text == text and view.visible ~= false then
+      if view.text == tag .. "  x" and view.visible ~= false then
         n, last = n + 1, view
       end
     end
     return n, last
   end
+  local new_tag = view_with_tooltip("textfield", "Type a new tag")
+  local choose = view_with_tooltip("popup", "already use on another plugin")
+
+  button("Clear filters").notifier()
+  type_text("balckhole")
+  check(choose.active == false, "no existing tag to choose yet")
+  new_tag.notifier("Freeware")
+  check(new_tag.value == "", "the field is empty again after adding a tag")
+  new_tag.notifier("big hall, freeware")
+  check(visible_pills("freeware") == 1 and visible_pills("big hall") == 1, "tags add up, without duplicates")
+  new_tag.value = "vocals"
+  button("Add").notifier()
+  check(visible_pills("vocals") == 1, "the Add button adds the typed tag")
+  local _, vocals = visible_pills("vocals")
+  vocals.notifier()
+  check(visible_pills("vocals") == 0 and visible_pills("freeware") == 1, "clicking a tag removes only that one")
+  check(choose.active == false, "tags the plugin already has are not offered")
+
+  -- Reuse a tag on another plugin.
+  button("Clear filters").notifier()
+  type_text("tape")
+  check(pick(choose, "freeware"), "an existing tag can be chosen")
+  check(visible_pills("freeware") == 1, "the chosen tag is added")
+  button("Clear filters").notifier()
+  check(pick(tag_popup, "freeware"), "own tags are in the tag filter")
+  check(text_starting("2 of 35 plugins"), "both plugins carry the tag")
+  check(pick(tag_popup, "big hall"), "a second tag can be added")
+  check(text_starting("1 of 35 plugins"), "two tags are combined")
+
+  button("Clear filters").notifier()
   type_text("freeware reverb")
   check(text_starting("1 of 35 plugins"), "own tag and type tag together")
   check(visible_pills("freeware") == 2 and visible_pills("reverb") == 1, "pills in the search and in the detail")
@@ -458,22 +497,23 @@ do
       popup.notifier(7)
     end
   end
-  local _, recolored = visible_pills("freeware")
-  check(recolored.color[1] == 66 and recolored.color[3] == 180, "chosen color is used")
+  local blue = 0
   for _, view in ipairs(find_views(dialog.content, "button")) do
-    if view.text == "reverb" and view.visible then
-      view.notifier()
-      break
+    if view.visible and type(view.color) == "table" and view.color[1] == 66 and view.color[3] == 180 then
+      blue = blue + 1
     end
   end
+  check(blue >= 1, "chosen color is used")
+  local _, reverb = visible_pills("reverb")
+  reverb.notifier()
   check(visible_pills("reverb") == 0, "clicking a pill removes it from the search")
-  press("esc")
-  check(visible_pills("freeware") == 0 or dialog.visible, "clearing the search removes the pills")
-  local _, detail_pill = visible_pills("big hall")
-  if detail_pill then
-    detail_pill.notifier()
-    check(text_starting("1 of 35 plugins"), "clicking a tag of the plugin searches it")
-  end
+
+  -- A plugin with the largest number of tags shows them all.
+  button("Clear filters").notifier()
+  type_text("balckhole")
+  new_tag.notifier("a1,a2,a3,a4,a5,a6,a7,a8,a9,b1,b2,b3")
+  check(visible_pills("b1") == 1 and visible_pills("b2") == 0, "twelve tags at most, all shown")
+  check(new_tag.active == false, "no more tag can be added")
   button("Clear filters").notifier()
 end
 

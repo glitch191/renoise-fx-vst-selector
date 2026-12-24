@@ -3,7 +3,7 @@
 
   Helps to find the right effect plugin when adding one to a DSP chain:
   a "Load VST..." submenu in the DSP chain context menu (by category and
-  by vendor) and a browser window with search, filters (category, need,
+  by vendor) and a browser window with search, filters (category, tag,
   vendor, favorites, rating), descriptions and an editor.
 
   This file wires the pure logic (core/), the shipped data (data/), the

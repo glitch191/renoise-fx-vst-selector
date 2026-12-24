@@ -21,10 +21,10 @@ scripting terminal (start Renoise with the `--scripting-dev` argument, then
    that submenu; Open Editor After Insert opens the plugin window; Insert at
    End of Chain ignores the selected device.
 7. Browser: "Open Browser..." opens the window. Type "tape": the list filters
-   while typing. Choose the need "warmth". Up and Down change the selection,
+   while typing. Choose "warmth" in "Filter by tag...": a pill appears. Up and Down change the selection,
    Enter inserts, Esc clears the search and then closes the window.
 8. Search field: click the field, type a word, press Enter. The list filters.
-9. Editing: select a plugin, change its category, tick a need, type a
+9. Editing: select a plugin, change its category, type a
    description and a note, set a rating. The list and the context menu follow.
    "Reset to catalog" restores the catalog fields and keeps note and rating.
 10. Restart Renoise: the edits, the note and the rating are still there.
@@ -39,8 +39,11 @@ scripting terminal (start Renoise with the `--scripting-dev` argument, then
 16. Typos: in the browser, type "balckhole" and "tapedelay". The closest plugin
     comes first, the line above the list says "No exact match", and Enter
     inserts the first result.
-17. Own tags: type "freeware, vocals" in My tags and press Enter. Pills appear
-    in the detail panel, with readable text. Change a color. Search for
-    "freeware compressor": two pills appear next to the plugin count, only
+17. Own tags: type "freeware" in New tag and press Enter, then "vocals": two
+    pills appear in the detail panel, with readable text, and the field is
+    empty again. On another plugin, pick "freeware" in Existing tag. Click a
+    pill of the detail panel: only that tag goes away. Change a color. Search
+    for "freeware compressor", then try the same with "Filter by tag...": two
+    pills appear next to the plugin count, only
     plugins with both tags are listed. Click a pill to remove it. The list and
     the detail panel keep the same height, and the window fits the screen.

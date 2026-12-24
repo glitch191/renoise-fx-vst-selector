@@ -24,17 +24,23 @@ local M = {}
 -- The window stays under about 1250 x 600 units so that it fits a
 -- 1920 x 1080 screen with Renoise's scaling at 150 %. The list shows as
 -- many rows as the detail panel is tall.
-local ROWS = 24
+local ROWS = 22
 local W_INSERT, W_NAME, W_VENDOR, W_CATEGORY, W_RATING, W_DESC = 48, 200, 120, 150, 44, 310
 local W_DETAIL = 310
 local W_LABEL = 84
+local W_ADD = 40
 -- Width available for a line of text in the detail panel.
 local W_DETAIL_TEXT = W_DETAIL - 16
 local SCROLLBAR_WIDTH = 16
 
 -- Tags are shown as pills: buttons of a fixed number and width, because
 -- Renoise buttons grow with their text and never shrink back.
-local QUERY_PILLS, DETAIL_PILLS = 5, 3
+local QUERY_PILLS = 5
+-- The detail panel has room for every tag a plugin can have.
+local PILL_COLUMNS = 3
+local PILL_ROWS = math.ceil(tags_lib.MAX_TAGS / PILL_COLUMNS)
+-- Shown after a tag that a click removes.
+local REMOVE_MARK = "  x"
 local W_PILL = 98
 
 -- Room taken by a button's own border and padding around its text.
@@ -51,7 +57,6 @@ local updating = false
 local state = {
   query = "",
   category_index = 1,
-  tag = "",
   parts = {},
   vendor = "",
   rating_index = 1,
@@ -67,7 +72,9 @@ local state = {
 local category_filter_items, category_filter_map = {}, {}
 local category_items, secondary_items = {}, {}
 local vendor_items = { "All vendors" }
-local tag_items = { "Any tag" }
+-- First item of the two tag lists, which act as "pick one to add it".
+local FILTER_TAG, CHOOSE_TAG = "Filter by tag...", "Choose a tag..."
+local tag_items, own_tag_items = { FILTER_TAG }, { CHOOSE_TAG }
 
 local RATING_FILTER_ITEMS = { "Any rating", "1 star or more", "2 stars or more", "3 stars or more",
   "4 stars or more", "5 stars" }
@@ -162,7 +169,6 @@ local function criteria()
     query = state.query,
     category = filter.category,
     sub = filter.sub,
-    tag = state.tag,
     vendor = state.vendor,
     favorites_only = state.favorites_only,
     min_rating = state.rating_index - 1,
@@ -247,12 +253,14 @@ local function update_count()
   end
 end
 
--- Show a tag in a pill button. The user's own tags have a color, built-in
--- tags keep the color of the Renoise theme.
+-- Show a tag in a pill button that removes it. The user's own tags have a
+-- color, built-in tags keep the color of the Renoise theme.
 local function set_pill(pill, tag, custom, tooltip)
   pill.visible = tag ~= nil
   if tag then
-    set_fitted(pill, tag, W_PILL - BUTTON_PADDING, nil, tag .. ". " .. tooltip)
+    local room = W_PILL - BUTTON_PADDING - textfit.width(REMOVE_MARK)
+    pill.text = textfit.fit(tag, room) .. REMOVE_MARK
+    pill.tooltip = tag .. ". " .. tooltip
     pill.color = custom and tags_lib.color(tag, app.user.tag_colors) or "button_back"
   end
 end
@@ -274,6 +282,15 @@ local function update_query_pills()
   end
 end
 
+local function has_own_tag(record, tag)
+  for _, other in ipairs(record.custom_tags) do
+    if names.fold(other) == names.fold(tag) then
+      return true
+    end
+  end
+  return false
+end
+
 local function update_detail()
   local record = selected_record()
   quietly(function()
@@ -287,11 +304,24 @@ local function update_detail()
     views.d_rating.active = has
     views.d_description.active = has
     views.d_note.active = has
-    views.d_custom.active = has
     local custom = has and record.custom_tags or {}
     for i, pill in ipairs(views.d_pills) do
-      set_pill(pill, custom[i], true, "Click to search for this tag.")
+      set_pill(pill, custom[i], true, "Click to remove it from this plugin.")
     end
+    -- Adding a tag: a new one, or one already given to another plugin.
+    local has_room = has and #custom < tags_lib.MAX_TAGS
+    views.d_new_tag.value = ""
+    views.d_new_tag.active = has_room
+    views.d_add_tag.active = has_room
+    own_tag_items = { CHOOSE_TAG }
+    for _, tag in ipairs(tags_lib.custom_list(app.records)) do
+      if not (has and has_own_tag(record, tag)) then
+        own_tag_items[#own_tag_items + 1] = tag
+      end
+    end
+    views.d_choose_tag.items = own_tag_items
+    views.d_choose_tag.value = 1
+    views.d_choose_tag.active = has_room and #own_tag_items > 1
     -- One color choice for each tag of the plugin.
     if index_of(custom, state.color_tag) == nil then
       state.color_tag = custom[1]
@@ -305,9 +335,6 @@ local function update_detail()
       local chosen = app.user.tag_colors[names.fold(state.color_tag)]
       views.d_color.value = index_of(tags_lib.COLOR_NAMES, chosen, 0) + 1
     end
-    for _, box in ipairs(views.d_tags) do
-      box.active = has
-    end
 
     if not has then
       views.d_name.text = "No plugin selected"
@@ -317,10 +344,6 @@ local function update_detail()
       views.d_vendor.value = ""
       views.d_description.text = ""
       views.d_note.text = ""
-      views.d_custom.value = ""
-      for _, box in ipairs(views.d_tags) do
-        box.value = false
-      end
       return
     end
 
@@ -356,17 +379,8 @@ local function update_detail()
     views.d_secondary.value = index_of(secondary_items, record.secondary, 1)
     views.d_rating.value = record.rating + 1
 
-    local has_tag = {}
-    for _, tag in ipairs(record.tags) do
-      has_tag[tag] = true
-    end
-    for i, box in ipairs(views.d_tags) do
-      box.value = has_tag[app.taxonomy.tags[i]] == true
-    end
-
     views.d_description.text = record.description
     views.d_note.text = record.note
-    views.d_custom.value = table.concat(record.custom_tags, ", ")
   end)
 end
 
@@ -422,25 +436,26 @@ local function update_vendor_filter()
   end)
 end
 
--- The tag filter lists the needs, then the user's own tags.
+-- The tag list next to the filters: the user's own tags, then the built-in
+-- ones that some plugin carries.
 local function update_tag_filter()
-  tag_items = { "Any tag" }
-  local seen = {}
-  for _, list in ipairs({ app.taxonomy.tags, tags_lib.custom_list(app.records) }) do
-    for _, tag in ipairs(list) do
-      if not seen[names.fold(tag)] then
-        seen[names.fold(tag)] = true
-        tag_items[#tag_items + 1] = tag
-      end
+  tag_items = { FILTER_TAG }
+  for _, tag in ipairs(tags_lib.custom_list(app.records)) do
+    tag_items[#tag_items + 1] = tag
+  end
+  local built_in = {}
+  for _, entry in pairs(tags_lib.known(app.records)) do
+    if not entry.custom and entry.tag ~= tags_lib.FAVORITES then
+      built_in[#built_in + 1] = entry.tag
     end
   end
-  local index = index_of(tag_items, state.tag, 1)
-  if index == 1 then
-    state.tag = ""
+  table.sort(built_in, names.less)
+  for _, tag in ipairs(built_in) do
+    tag_items[#tag_items + 1] = tag
   end
   quietly(function()
     views.f_tag.items = tag_items
-    views.f_tag.value = index
+    views.f_tag.value = 1
   end)
 end
 
@@ -502,7 +517,6 @@ end
 local function clear_filters()
   state.query = ""
   state.category_index = 1
-  state.tag = ""
   state.vendor = ""
   state.rating_index = 1
   state.favorites_only = false
@@ -510,7 +524,6 @@ local function clear_filters()
   quietly(function()
     views.search.value = ""
     views.f_category.value = 1
-    views.f_tag.value = 1
     views.f_vendor.value = 1
     views.f_rating.value = 1
     views.f_favorites.value = false
@@ -548,6 +561,37 @@ local function edit(field, value)
   local record = selected_record()
   if record then
     app.set_field(record, field, value)
+  end
+end
+
+-- Add one tag, or several separated by commas, to the selected plugin.
+local function add_tags(text)
+  local record = selected_record()
+  local new = tags_lib.clean(text)
+  if updating or not record or #new == 0 then
+    return
+  end
+  local all = {}
+  for _, list in ipairs({ record.custom_tags, new }) do
+    for _, tag in ipairs(list) do
+      all[#all + 1] = tag
+    end
+  end
+  -- The color choice below the tags follows the tag just added.
+  state.color_tag = new[#new]
+  edit("custom_tags", all)
+end
+
+local function remove_tag(index)
+  local record = selected_record()
+  if record and record.custom_tags[index] then
+    local rest = {}
+    for i, tag in ipairs(record.custom_tags) do
+      if i ~= index then
+        rest[#rest + 1] = tag
+      end
+    end
+    edit("custom_tags", rest)
   end
 end
 
@@ -631,11 +675,14 @@ local function build_filters()
   }
   views.f_tag = vb:popup {
     width = 130, items = tag_items,
-    tooltip = "Needs, then your own tags",
+    tooltip = "Adds a tag to the search. Pick several to combine them.",
     notifier = function(index)
-      if not updating then
-        state.tag = (index > 1) and tag_items[index] or ""
-        update_all(false)
+      if not updating and index > 1 then
+        local tag = tag_items[index]
+        quietly(function()
+          views.f_tag.value = 1
+        end)
+        search_tag(tag)
       end
     end,
   }
@@ -834,54 +881,48 @@ local function build_detail()
     notifier = function(index) edit("rating", index - 1) end,
   }
 
-  -- Need tags, as two columns of check boxes.
-  views.d_tags = {}
-  local tags = app.taxonomy.tags
-  local half = math.ceil(#tags / 2)
-  local columns = { vb:column {}, vb:column {} }
-  for i, tag in ipairs(tags) do
-    local box = vb:checkbox {
-      notifier = function()
-        if updating then
-          return
-        end
-        local chosen = {}
-        for j, other in ipairs(views.d_tags) do
-          if other.value then
-            chosen[#chosen + 1] = tags[j]
-          end
-        end
-        edit("tags", chosen)
-      end,
-    }
-    views.d_tags[i] = box
-    columns[(i <= half) and 1 or 2]:add_child(vb:row {
-      box, vb:text { text = tag, width = (W_DETAIL - 8) / 2 - 24 },
-    })
-  end
-
-  -- The user's own tags: a text field, the first ones as pills, and the
-  -- choice of their colors.
-  views.d_custom = vb:textfield {
-    width = field_width,
-    tooltip = "Your own tags, separated by commas, for example: freeware, vocals",
-    notifier = function(value) edit("custom_tags", value) end,
-  }
+  -- The user's own tags: one pill per tag, a field to add a new one, a list
+  -- to reuse one, and the choice of their colors.
   views.d_pills = {}
-  local pill_row = vb:row { spacing = renoise.ViewBuilder.DEFAULT_CONTROL_SPACING }
-  for i = 1, DETAIL_PILLS do
-    local pill = vb:button {
-      text = "", width = W_PILL, visible = false,
-      notifier = function()
-        local record = selected_record()
-        if record and record.custom_tags[i] then
-          search_tag(record.custom_tags[i])
-        end
-      end,
+  local pill_grid = vb:column { spacing = 1 }
+  for _ = 1, PILL_ROWS do
+    -- The empty space keeps the height of a row without any tag, so that
+    -- the fields below do not move from one plugin to the next.
+    local pill_row = vb:row {
+      spacing = renoise.ViewBuilder.DEFAULT_CONTROL_SPACING,
+      vb:space { width = 1, height = renoise.ViewBuilder.DEFAULT_CONTROL_HEIGHT },
     }
-    views.d_pills[i] = pill
-    pill_row:add_child(pill)
+    for _ = 1, PILL_COLUMNS do
+      local i = #views.d_pills + 1
+      local pill = vb:button {
+        text = "", width = W_PILL, visible = false,
+        notifier = function() remove_tag(i) end,
+      }
+      views.d_pills[i] = pill
+      pill_row:add_child(pill)
+    end
+    pill_grid:add_child(pill_row)
   end
+  views.d_new_tag = vb:textfield {
+    width = field_width - W_ADD,
+    tooltip = "Type a new tag, for example freeware, then press Enter",
+    notifier = add_tags,
+  }
+  views.d_add_tag = vb:button {
+    text = "Add", width = W_ADD,
+    tooltip = "Add this tag to the plugin",
+    -- Leaving the field already adds its text; this covers the other case.
+    notifier = function() add_tags(views.d_new_tag.value) end,
+  }
+  views.d_choose_tag = vb:popup {
+    width = field_width, items = { CHOOSE_TAG },
+    tooltip = "Add a tag you already use on another plugin",
+    notifier = function(index)
+      if not updating and index > 1 then
+        add_tags(own_tag_items[index])
+      end
+    end,
+  }
   local color_items = { "Automatic" }
   for _, color in ipairs(tags_lib.COLOR_NAMES) do
     color_items[#color_items + 1] = color
@@ -946,11 +987,14 @@ local function build_detail()
     vb:row { visible = has_subs, label("Sub-category"), views.d_sub },
     vb:row { label("Also in"), views.d_secondary },
     vb:row { label("Rating"), views.d_rating },
-    vb:text { text = "Needs", font = "bold" },
-    vb:row { columns[1], columns[2] },
-    vb:row { label("My tags"), views.d_custom },
+    vb:row {
+      vb:text { text = "My tags", font = "bold", width = W_LABEL },
+      vb:text { text = "Click a tag to remove it.", style = "disabled" },
+    },
+    pill_grid,
+    vb:row { label("New tag"), views.d_new_tag, views.d_add_tag },
+    vb:row { label("Existing tag"), views.d_choose_tag },
     vb:row { label("Tag color"), views.d_color_tag, views.d_color },
-    pill_row,
     vb:text { text = "Description", font = "bold" },
     views.d_description,
     vb:text { text = "My note", font = "bold" },

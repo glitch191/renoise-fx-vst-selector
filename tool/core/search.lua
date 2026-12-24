@@ -66,7 +66,6 @@ end
                    and accents
     category       category name; matches the primary or secondary category
     sub            sub-category name (used together with category)
-    tag            any tag (need, type or the user's own)
     vendor         exact vendor name
     favorites_only boolean
     min_rating     1 to 5
@@ -88,7 +87,6 @@ function M.filter(records, criteria)
   end
   local category = criteria.category
   local sub = criteria.sub
-  local tag = criteria.tag
   local vendor = criteria.vendor
   local min_rating = criteria.min_rating or 0
 
@@ -131,9 +129,6 @@ function M.filter(records, criteria)
     end
     if keep and criteria.needs_review then
       keep = record.needs_review
-    end
-    if keep and tag and tag ~= "" then
-      keep = tags.has(record, tag)
     end
     if keep then
       for _, query_tag in ipairs(query_tags) do

@@ -7,7 +7,7 @@ vendor, and a **browser window** where you can search them, filter them by what
 you need (warmth, width, punch, space...) and read a short description of what
 each one does.
 
-![The browser window: search field and filters at the top, a list of plugins with vendor, category and description, and a detail panel on the right with category, needs, description and note](docs/screenshots/browser-window.png)
+![The browser window: search field and filters at the top, a list of plugins with vendor, category and description, and a detail panel on the right with category, description and note](docs/screenshots/browser-window.png)
 
 *The browser window: search, filters, result list, and the detail panel used to edit a plugin.*
 
@@ -26,7 +26,7 @@ each one does.
   "Uncategorized", editor opened after insertion, insertion at the end of the
   chain.
 - **Browser window** with a search that filters while you type (names,
-  vendors, descriptions, notes and tags), and filters by category, need,
+  vendors, descriptions, notes and tags), and filters by category, tag,
   vendor, rating, Renoise favorites and "Needs review".
 - **Catalog** of short, factual descriptions for about 580 common effect
   plugins.
@@ -37,7 +37,7 @@ each one does.
   "Uncategorized".
 - **Your own tags**, with colors, and a search that combines tags: type
   "freeware compressor" to list the plugins that have both tags.
-- **Editor**: change the category, needs, vendor and description of any
+- **Editor**: change the category, vendor and description of any
   plugin, add your own note and a rating from 1 to 5 stars. Your edits always
   win over the catalog, and "Reset to catalog" brings the original back.
 - **Insertion** right after the selected device (or always at the end of the
@@ -124,8 +124,10 @@ Browser...**, or with a key binding (see below).
 - **Up** and **Down** move the selection, **Page Up** and **Page Down** move by
   a page, **Enter** inserts the selected plugin, **Esc** clears the search and
   then closes the window.
-- The filters on the second line narrow the list by category, need, vendor,
+- The filters on the second line narrow the list by category, vendor,
   minimum rating, Renoise favorites, and entries marked "Needs review".
+- **Filter by tag...** adds a tag to the search as a pill. Pick several to
+  combine them.
 - **Insert** on a row inserts that plugin; clicking its name selects it.
 - The bottom row rescans plugins, exports and imports your data, sets the
   preferred format (VST3 or VST) and turns vendor names in the context menu
@@ -137,10 +139,10 @@ Select a plugin in the list. The panel on the right shows its details and
 edits them:
 
 - vendor, category, "Also in" (a second category), rating;
-- needs, as check boxes;
-- **My tags**: your own tags, separated by commas (20 per plugin, 24
-  characters each). They appear as colored pills; click one to search for
-  it. **Tag color** changes the color of a tag for every plugin;
+- **My tags**: your own tags, up to 12 per plugin, shown as colored pills.
+  Type a **New tag** and press Enter, or pick an **Existing tag** you already
+  use elsewhere; repeat for as many as you need. Click a pill to remove that
+  tag. **Tag color** changes the color of a tag for every plugin;
 - description (120 characters at most) and your own note.
 
 Changes are saved at once. **Reset to catalog** drops your edits of the
