@@ -1067,5 +1067,59 @@ do
   clear()
 end
 
+--------------------------------------------------------------------------------
+-- columns of the browser list
+
+do
+  local columns = require("core.columns")
+  local function describe(saved)
+    local out, total = {}, 0
+    for i, column in ipairs(columns.layout(saved)) do
+      out[i] = column.id .. " " .. column.width
+      total = total + column.width + columns.SPACING
+      check(column.width >= column.min, "smallest width of " .. column.id)
+    end
+    equal(total, columns.TOTAL, "the list keeps its width")
+    return table.concat(out, ", ")
+  end
+  local saved = columns.new()
+  equal(columns.TOTAL, 834, "total width")
+  equal(describe(saved), "name 200, vendor 120, category 150, rating 52, desc 302", "default columns")
+  check(columns.resize(saved, "vendor", 90.4), "a column gets narrower")
+  equal(describe(saved), "name 200, vendor 90, category 150, rating 52, desc 332", "the last column takes the room")
+  check(not columns.resize(saved, "vendor", 90), "same width")
+  check(not columns.resize(saved, "desc", 90), "the last column has no width of its own")
+  columns.resize(saved, "vendor", 5)
+  equal(columns.layout(saved)[2].width, 50, "smallest width")
+  columns.resize(saved, "name", 5000)
+  equal(describe(saved), "name 492, vendor 50, category 150, rating 52, desc 80", "largest width")
+  columns.toggle(saved, "name")
+  equal(#columns.layout(saved), 5, "the name cannot be hidden")
+  columns.toggle(saved, "desc")
+  equal(describe(saved), "name 492, vendor 50, category 150, rating 134", "the new last column takes the room")
+  for _, id in ipairs({ "vendor", "category", "rating" }) do columns.toggle(saved, id) end
+  equal(describe(saved), "name 832", "only the name")
+  columns.toggle(saved, "vendor")
+  equal(describe(saved), "name 492, vendor 338", "a column is shown again")
+  equal(columns.edge_at(columns.layout(saved), 495, 8).id, "name", "edge under the mouse")
+  equal(columns.edge_at(columns.layout(saved), 470, 8), nil, "no edge there")
+  equal(columns.edge_at(columns.layout(saved), 834, 8), nil, "the last column has no edge")
+  local wide = columns.sanitize({ widths = { name = 700, vendor = 700, category = 700 } })
+  equal(describe(wide), describe(wide), "too wide choices still fit")
+
+  local data = merge.new_user_data()
+  data.settings.columns = saved
+  local copy = merge.sanitize_user(json.decode(json.encode(data)))
+  equal(json.encode(copy.settings.columns), json.encode(saved), "the columns survive saving")
+  equal(json.encode(columns.sanitize({ widths = { name = "x", vendor = 1, nope = 90 }, hidden = { name = true, rating = 1 } })),
+    json.encode(columns.new()), "wrong values are dropped")
+  equal(json.encode(columns.sanitize("text")), json.encode(columns.new()), "no saved columns")
+
+  merge.set_field(data, "a|b", "description", " mine ")
+  equal(data.plugins["a|b"].overrides.description, "mine", "own description")
+  merge.set_field(data, "a|b", "description", "  ")
+  equal(data.plugins["a|b"], nil, "an empty description brings the default back")
+end
+
 print(("%d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

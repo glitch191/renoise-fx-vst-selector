@@ -140,7 +140,7 @@ local vb_meta = {
   end,
 }
 
-local dialog = nil
+local dialog, menu = nil, nil
 local prompt_answer, prompt_text = "Replace", nil
 local write_path, read_path
 
@@ -159,6 +159,10 @@ renoise = {
     return {
       show_status = function(_, message) statuses[#statuses + 1] = message end,
       show_warning = function(_, message) messages[#messages + 1] = message end,
+      show_menu = function(_, owner, entries)
+        assert(owner == dialog and dialog.visible, "menu of a closed window")
+        menu = { entries = entries }
+      end,
       show_error = function(_, message) messages[#messages + 1] = message end,
       show_prompt = function(_, _, message) prompt_text = message return prompt_answer end,
       prompt_for_filename_to_write = function() return write_path end,
@@ -600,6 +604,134 @@ do
   end
   write_text(tags_path, good)
   open()
+  button("Clear filters").notifier()
+end
+
+-- Columns: resize with the mouse, hide, and keep the choices.
+do
+  local json = require("core.json")
+  local open = menu_entries["Main Menu:Tools:FX VST Selector:Open Browser..."]
+  local function rack(event)
+    for _, kind in ipairs({ "row", "column" }) do
+      for _, view in ipairs(find_views(dialog.content, kind)) do
+        for _, name in ipairs(view.mouse_events or {}) do
+          if name == event then return view end
+        end
+      end
+    end
+  end
+  local function mouse(view, type, x, y, button)
+    return view.mouse_handler({ type = type, button = button or "left", position = { x = x, y = y or 5 } })
+  end
+  local function widths()
+    local out = {}
+    for _, child in ipairs(find_views(rack("drag"), "row")) do
+      if child.visible ~= false and child ~= rack("drag") then
+        out[#out + 1] = child.children[1].text .. " "
+          .. child.children[1].width + (child.children[2].visible ~= false and child.children[2].width or 0)
+      end
+    end
+    return table.concat(out, ", ")
+  end
+  local function saved() return json.decode(read_text(user_path)).settings.columns end
+  local function choose_column(name)
+    for _, entry in ipairs(menu.entries) do
+      if entry.name == name then entry.invoke() end
+    end
+  end
+  local header = rack("drag")
+  check(widths() == "Name 200, Vendor 120, Category 150, Rating 52, Description 302", "default columns: " .. widths())
+  -- The right edge of Vendor: 48 + 2 + 200 + 2 + 120.
+  check(mouse(header, "down", 370) == nil, "the edge is grabbed")
+  mouse(header, "drag", 340)
+  check(widths() == "Name 200, Vendor 90, Category 150, Rating 52, Description 332", "dragging resizes: " .. widths())
+  check(saved().widths.vendor == nil, "nothing is saved while dragging")
+  mouse(header, "up", 340)
+  check(saved().widths.vendor == 90, "the width is saved")
+  check(mouse(header, "down", 300) ~= nil and mouse(header, "drag", 280) ~= nil, "elsewhere nothing is grabbed")
+  mouse(header, "up", 280)
+  mouse(header, "down", 100, 5, "right")
+  check(menu and menu.entries[1].name == "Vendor" and menu.entries[1].selected, "a right click shows the menu")
+  choose_column("Category")
+  local function box(name)
+    for _, view in ipairs(find_views(dialog.content, "checkbox")) do
+      if view.tooltip == "Show the " .. name .. " column in the list" then return view end
+    end
+  end
+  -- Like in Renoise, a click changes the value and then calls the notifier.
+  local function click(name)
+    local view = box(name)
+    view.value = not view.value
+    view.notifier(view.value)
+  end
+  check(box("Category").value == false and box("Vendor").value == true, "the boxes follow the menu")
+  click("Category")
+  check(widths() == "Name 200, Vendor 90, Category 150, Rating 52, Description 332", "a box shows a column")
+  click("Category")
+  check(widths() == "Name 200, Vendor 90, Rating 52, Description 484", "a column is hidden: " .. widths())
+  check(saved().hidden.category == true, "the hidden column is saved")
+  dialog:close()
+  open()
+  header = rack("drag")
+  check(widths() == "Name 200, Vendor 90, Rating 52, Description 484", "the columns are remembered: " .. widths())
+  check(box("Category").value == false and box("Rating").value == true, "the boxes are remembered")
+  mouse(header, "double", 340)
+  check(widths() == "Name 200, Vendor 120, Rating 52, Description 454", "a double click restores a width")
+
+  -- Edit a description in the list.
+  type_text("mystery")
+  local body = rack("double")
+  for _, view in ipairs(find_views(dialog.content, "column")) do
+    if view.mouse_events then body = view end
+  end
+  local idle = tool.app_idle_observable
+  idle.fire()
+  local function editor()
+    for _, view in ipairs(find_views(body, "textfield")) do
+      if view.visible then return view end
+    end
+  end
+  local function description()
+    return json.decode(read_text(user_path)).plugins["nobody|mystery box"].overrides.description
+  end
+  check(mouse(body, "double", 100) ~= nil and not editor(), "a double click on a name edits nothing")
+  check(mouse(body, "double", 600, 30) ~= nil and not editor(), "nor does an empty row")
+  check(mouse(body, "double", 600) == nil and editor(), "a double click on a description edits it")
+  idle.fire()
+  local field = editor()
+  check(field.edit_mode == true, "the field has the focus")
+  field.value = "My own text"
+  field.notifier("My own text")
+  check(description() == "My own text" and not editor(), "the description is saved")
+  idle.fire()
+  check(idle.count() == 0, "no idle notifier after editing")
+  mouse(body, "double", 600)
+  idle.fire()
+  check(editor().value == "My own text", "the current text is edited")
+  editor().edit_mode = false
+  idle.fire()
+  check(not editor() and description() == "My own text", "Esc changes nothing")
+  mouse(body, "double", 600)
+  idle.fire()
+  editor().value = "Typed"
+  mouse(header, "down", 150)
+  check(description() == "Typed", "the text is saved when something else is clicked")
+  mouse(body, "double", 600)
+  editor().notifier("")
+  check(description() == nil, "an empty text brings the default back")
+  mouse(body, "double", 600)
+  dialog:close()
+  idle.fire()
+  open()
+  idle.fire()
+  check(idle.count() == 0 and not editor(), "closing the window ends the editing")
+
+  click("Description")
+  check(mouse(rack("drag"), "down", 370) == nil, "edges work without the description")
+  mouse(rack("drag"), "up", 370)
+  button("Reset columns").notifier()
+  check(box("Category").value and box("Description").value, "every box is checked again")
+  check(widths() == "Name 200, Vendor 120, Category 150, Rating 52, Description 302", "columns are reset")
   button("Clear filters").notifier()
 end
 

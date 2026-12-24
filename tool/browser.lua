@@ -10,6 +10,11 @@
   Search: a Renoise text field reports its text only when editing ends, so
   typing is also caught by the window's key handler, which filters on every
   key press while no text field is being edited.
+
+  Columns: dragging the right edge of a column in the header changes its
+  width, a double click on the edge gives the default width back. The check
+  boxes below the list, or a right click on the header, hide and show columns. A double
+  click on a description edits it in the list.
 ]]
 
 local search = require("core.search")
@@ -17,6 +22,7 @@ local merge = require("core.merge")
 local textfit = require("core.textfit")
 local names = require("core.names")
 local tags_lib = require("core.tags")
+local columns = require("core.columns")
 
 local M = {}
 
@@ -25,7 +31,10 @@ local M = {}
 -- 1920 x 1080 screen with Renoise's scaling at 150 %. The list shows as
 -- many rows as the detail panel is tall.
 local ROWS = 22
-local W_INSERT, W_NAME, W_VENDOR, W_CATEGORY, W_RATING, W_DESC = 48, 200, 120, 150, 44, 310
+local W_INSERT = 48
+-- Mark at the right edge of a column in the header, distance at which the
+-- mouse grabs it, and smallest change of width while dragging.
+local W_EDGE, EDGE_REACH, DRAG_STEP = 8, 8, 2
 local W_DETAIL = 310
 local W_LABEL = 84
 local W_ADD = 40
@@ -53,6 +62,13 @@ local vb, dialog
 local views = {}
 local rows = {}
 local updating = false
+-- The visible columns (see columns.layout) and their widths by id.
+local layout, widths = {}, {}
+-- The column being resized: { id, x, width }, or nil.
+local drag = nil
+-- The description being edited in the list: { record, row, text, focused }.
+local editing = nil
+local commit_edit
 
 local state = {
   query = "",
@@ -95,6 +111,14 @@ local function set_fitted(view, text, width, font, tooltip)
   else
     view.tooltip = shortened and text or ""
   end
+end
+
+local function single_line(text)
+  return (tostring(text or ""):gsub("%s+", " "))
+end
+
+local function is_open()
+  return dialog ~= nil and dialog.visible
 end
 
 local function stars(rating)
@@ -188,6 +212,7 @@ local function clamp_offset()
 end
 
 local function update_rows()
+  commit_edit()
   for i = 1, ROWS do
     local row = rows[i]
     local record = state.results[state.offset + i]
@@ -199,16 +224,16 @@ local function update_rows()
       -- with a bold font: a bold text is wider and would make Renoise grow
       -- the button for good, shifting the row.
       row.name.color = is_selected and "selected_button_back" or "button_back"
-      set_fitted(row.name, record.name, W_NAME - BUTTON_PADDING, nil,
+      set_fitted(row.name, record.name, widths.name - BUTTON_PADDING, nil,
         record.name .. (record.is_favorite and " (Renoise favorite)" or ""))
-      set_fitted(row.vendor, record.vendor, W_VENDOR - TEXT_PADDING)
-      set_fitted(row.category, category_label(record), W_CATEGORY - TEXT_PADDING)
+      set_fitted(row.vendor, record.vendor, (widths.vendor or 0) - TEXT_PADDING)
+      set_fitted(row.category, category_label(record), (widths.category or 0) - TEXT_PADDING)
       row.rating.text = stars(record.rating)
       if record.description ~= "" then
-        set_fitted(row.desc, record.description, W_DESC - TEXT_PADDING, nil, record.description)
+        set_fitted(row.desc, record.description, (widths.desc or 0) - TEXT_PADDING, nil, record.description)
         row.desc.style = "normal"
       else
-        set_fitted(row.desc, "No description yet", W_DESC - TEXT_PADDING)
+        set_fitted(row.desc, "No description yet", (widths.desc or 0) - TEXT_PADDING)
         row.desc.style = "disabled"
       end
     else
@@ -609,8 +634,201 @@ local function remove_tag(index)
   end
 end
 
-local function single_line(text)
-  return (tostring(text or ""):gsub("%s+", " "))
+--------------------------------------------------------------------------------
+-- Columns
+
+-- Give the header and the rows the widths of the current layout.
+local function apply_columns()
+  layout, widths = columns.layout(app.user.settings.columns), {}
+  local last = {}
+  for _, column in ipairs(layout) do
+    widths[column.id] = column.width
+    last[column.id] = column.last
+  end
+  -- Texts are removed first: a view cannot be narrower than its text.
+  -- Columns that get narrower go first, so that the list never gets wider.
+  for _, narrower in ipairs({ true, false }) do
+    for _, column in ipairs(columns.LIST) do
+      local id = column.id
+      local width, cell = widths[id], views.header[id]
+      if (not width or width <= cell.shown_width) == narrower then
+        if width then
+          local label_width = last[id] and width or width - W_EDGE
+          cell.edge.visible = not last[id]
+          cell.label.text = ""
+          cell.label.width = label_width
+          cell.label.text = textfit.fit(column.label, label_width - TEXT_PADDING, "bold")
+        end
+        cell.view.visible = width ~= nil
+        for _, row in ipairs(rows) do
+          row[id].text = ""
+          if width then
+            row[id].width = width
+          end
+          row[id].visible = width ~= nil
+        end
+        cell.shown_width = width or 0
+      end
+    end
+  end
+  quietly(function()
+    for id, box in pairs(views.column_boxes) do
+      box.value = widths[id] ~= nil
+    end
+  end)
+end
+
+local function change_columns()
+  commit_edit()
+  apply_columns()
+  update_rows()
+end
+
+local function reset_columns()
+  app.user.settings.columns = columns.new()
+  change_columns()
+  app.save_settings()
+end
+
+local function toggle_column(id)
+  columns.toggle(app.user.settings.columns, id)
+  change_columns()
+  app.save_settings()
+end
+
+local function show_columns_menu()
+  local entries = {}
+  for _, column in ipairs(columns.LIST) do
+    if not column.fixed then
+      entries[#entries + 1] = {
+        name = column.label,
+        selected = not app.user.settings.columns.hidden[column.id],
+        invoke = function() toggle_column(column.id) end,
+      }
+    end
+  end
+  entries[#entries + 1] = { name = "Reset columns", invoke = reset_columns }
+  renoise.app():show_menu(dialog, entries)
+end
+
+-- Mouse events of the header. Positions are relative to the header, whose
+-- left edge does not move while a column is resized.
+local function on_header_mouse(event)
+  local x = event.position.x - W_INSERT - columns.SPACING
+  local saved = app.user.settings.columns
+  if event.type == "down" and event.button == "right" then
+    show_columns_menu()
+    return nil
+  elseif event.type == "down" and event.button == "left" then
+    commit_edit()
+    local column = columns.edge_at(layout, x, EDGE_REACH)
+    drag = column and { id = column.id, x = x, width = column.width } or nil
+    if drag then
+      return nil
+    end
+  elseif event.type == "drag" and drag then
+    local width = drag.width + x - drag.x
+    if math.abs(width - widths[drag.id]) >= DRAG_STEP and columns.resize(saved, drag.id, width) then
+      change_columns()
+    end
+    return nil
+  elseif event.type == "up" and drag then
+    drag = nil
+    app.save_settings()
+    return nil
+  elseif event.type == "double" and event.button == "left" then
+    drag = nil
+    local column = columns.edge_at(layout, x, EDGE_REACH)
+    if column then
+      if columns.resize(saved, column.id, columns.default_width(column.id)) then
+        change_columns()
+      end
+      app.save_settings()
+      return nil
+    end
+  end
+  return event
+end
+
+--------------------------------------------------------------------------------
+-- Editing a description in the list
+
+local check_edit
+
+-- Leave the text field and save its text when it was changed.
+local function finish_edit(text)
+  if not editing then
+    return
+  end
+  local done = editing
+  editing = nil
+  local idle = renoise.tool().app_idle_observable
+  if idle:has_notifier(check_edit) then
+    idle:remove_notifier(check_edit)
+  end
+  local row = rows[done.row]
+  row.editor.visible = false
+  row.desc.visible = widths.desc ~= nil
+  text = single_line(text)
+  if text ~= done.text then
+    app.set_field(done.record, "description", text)
+  end
+end
+
+-- Save what is being typed, before anything else changes the list. Leaving
+-- the edit mode calls the notifier of the field when its text was changed.
+commit_edit = function()
+  if editing then
+    local editor = rows[editing.row].editor
+    editor.edit_mode = false
+    finish_edit(editor.value)
+  end
+end
+
+-- Runs on idle, only while a description is edited: gives the focus to the
+-- field once the double click is over, then notices the end of the editing,
+-- which has no notification when the text was not changed (Esc).
+check_edit = function()
+  if not editing then
+    return
+  end
+  local editor = rows[editing.row].editor
+  if not editing.focused then
+    editing.focused = true
+    editor.edit_mode = true
+  elseif not editor.edit_mode or not is_open() then
+    finish_edit(editor.value)
+  end
+end
+
+local function start_edit(index)
+  local record = state.results[state.offset + index]
+  if not record then
+    return
+  end
+  select_index(state.offset + index)
+  local row = rows[index]
+  editing = { record = record, row = index, text = record.description, focused = false }
+  quietly(function()
+    row.editor.value = record.description
+  end)
+  row.editor.width = widths.desc
+  row.desc.visible = false
+  row.editor.visible = true
+  renoise.tool().app_idle_observable:add_notifier(check_edit)
+end
+
+-- The row whose description is at a position in the list, or nil.
+local function description_row_at(position)
+  local x = position.x - W_INSERT - columns.SPACING
+  local index = math.floor(position.y / (renoise.ViewBuilder.DEFAULT_CONTROL_HEIGHT + 1)) + 1
+  for _, column in ipairs(layout) do
+    if column.id == "desc" and x >= column.left and x <= column.left + column.width
+      and index >= 1 and index <= ROWS then
+      return index
+    end
+  end
+  return nil
 end
 
 --------------------------------------------------------------------------------
@@ -783,15 +1001,42 @@ end
 local function build_list()
   local list = vb:column { spacing = 1 }
 
-  list:add_child(vb:row {
-    spacing = renoise.ViewBuilder.DEFAULT_CONTROL_SPACING,
+  local header = vb:row {
+    spacing = columns.SPACING,
+    mouse_events = { "down", "drag", "up", "double" },
+    mouse_handler = on_header_mouse,
     vb:space { width = W_INSERT },
-    vb:text { text = "Name", font = "bold", width = W_NAME },
-    vb:text { text = "Vendor", font = "bold", width = W_VENDOR },
-    vb:text { text = "Category", font = "bold", width = W_CATEGORY },
-    vb:text { text = "Rating", font = "bold", width = W_RATING },
-    vb:text { text = "Description", font = "bold", width = W_DESC },
-  })
+  }
+  views.header = {}
+  for _, column in ipairs(columns.LIST) do
+    local cell = {
+      label = vb:text { text = "", font = "bold", width = column.width - W_EDGE },
+      edge = vb:text {
+        text = "|", style = "disabled", width = W_EDGE, cursor = "resize_horizontal",
+        tooltip = "Drag to change the width of the column. Double-click for the default width.",
+      },
+      shown_width = column.width,
+    }
+    cell.view = vb:row { cell.label, cell.edge }
+    views.header[column.id] = cell
+    header:add_child(cell.view)
+  end
+  views.header.desc.label.tooltip = "Double-click a description to edit it. An empty text brings the default one back."
+  list:add_child(header)
+
+  local body = vb:column {
+    spacing = 1,
+    mouse_events = { "double" },
+    mouse_handler = function(event)
+      local index = event.type == "double" and event.button == "left" and description_row_at(event.position)
+      if index and state.results[state.offset + index] then
+        start_edit(index)
+        return nil
+      end
+      return event
+    end,
+  }
+  list:add_child(body)
 
   for i = 1, ROWS do
     local row = {}
@@ -807,21 +1052,28 @@ local function build_list()
       end,
     }
     row.name = vb:button {
-      text = "", width = W_NAME, align = "left",
+      text = "", width = columns.default_width("name"), align = "left",
       notifier = function()
         if state.results[state.offset + i] then
           select_index(state.offset + i)
         end
       end,
     }
-    row.vendor = vb:text { text = "", width = W_VENDOR }
-    row.category = vb:text { text = "", width = W_CATEGORY }
-    row.rating = vb:text { text = "", width = W_RATING }
-    row.desc = vb:text { text = "", width = W_DESC }
+    for _, id in ipairs({ "vendor", "category", "rating", "desc" }) do
+      row[id] = vb:text { text = "", width = columns.default_width(id) }
+    end
+    row.editor = vb:textfield {
+      width = columns.default_width("desc"), visible = false,
+      notifier = function(value)
+        if not updating then
+          finish_edit(value)
+        end
+      end,
+    }
     rows[i] = row
-    list:add_child(vb:row {
-      spacing = renoise.ViewBuilder.DEFAULT_CONTROL_SPACING,
-      row.insert, row.name, row.vendor, row.category, row.rating, row.desc,
+    body:add_child(vb:row {
+      spacing = columns.SPACING,
+      row.insert, row.name, row.vendor, row.category, row.rating, row.desc, row.editor,
     })
   end
 
@@ -1049,6 +1301,28 @@ local function build_footer()
       end
     end,
   }
+  -- One check box per column that can be hidden.
+  views.column_boxes = {}
+  local column_row = vb:row {
+    spacing = renoise.ViewBuilder.DEFAULT_CONTROL_SPACING,
+    vb:text { text = "Columns" },
+  }
+  for _, column in ipairs(columns.LIST) do
+    if not column.fixed then
+      local box = vb:checkbox {
+        value = true,
+        tooltip = ("Show the %s column in the list"):format(column.label),
+        notifier = function()
+          if not updating then
+            toggle_column(column.id)
+          end
+        end,
+      }
+      views.column_boxes[column.id] = box
+      column_row:add_child(box)
+      column_row:add_child(vb:text { text = column.label })
+    end
+  end
   return vb:row {
     spacing = renoise.ViewBuilder.DEFAULT_DIALOG_SPACING,
     vb:button { text = "Rescan plugins", height = renoise.ViewBuilder.DEFAULT_DIALOG_BUTTON_HEIGHT,
@@ -1059,6 +1333,10 @@ local function build_footer()
       notifier = function() app.import_data() end },
     vb:row { vb:text { text = "Preferred format" }, views.format },
     vb:row { views.show_vendor, vb:text { text = "Vendor names in the context menu" } },
+    column_row,
+    vb:button { text = "Reset columns", height = renoise.ViewBuilder.DEFAULT_DIALOG_BUTTON_HEIGHT,
+      tooltip = "Show all columns with their default widths",
+      notifier = reset_columns },
   }
 end
 
@@ -1081,15 +1359,13 @@ end
 --------------------------------------------------------------------------------
 -- Public
 
-local function is_open()
-  return dialog ~= nil and dialog.visible
-end
-
 -- Called by the tool whenever the records change.
 local function on_records_changed()
   if not is_open() then
     return
   end
+  commit_edit()
+  apply_columns()
   update_category_filter()
   update_vendor_filter()
   update_tag_filter()
@@ -1122,8 +1398,11 @@ function M.show()
     return
   end
 
+  commit_edit()
+  drag = nil
   update_category_filter()
   local content = build_content()
+  apply_columns()
   -- Restore the filters of the previous session of the window.
   quietly(function()
     views.search.value = state.query

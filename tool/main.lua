@@ -296,6 +296,11 @@ function app.set_setting(setting, enabled)
   refresh()
 end
 
+-- Save the settings changed by the browser window (its columns).
+function app.save_settings()
+  save_user()
+end
+
 -- Show plugins as "Vendor - Name" in the context menu.
 function app.set_show_vendor(enabled)
   app.set_setting("show_vendor", enabled)

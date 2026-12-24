@@ -60,3 +60,15 @@ scripting terminal (start Renoise with the `--scripting-dev` argument, then
 21. Damaged tags file: copy `tags.json`, delete its last character, then open the
     browser: a message appears in the status bar, notes and ratings still work,
     and the file is not changed. Put the copy back.
+22. Column widths: drag the "|" at the right of Name, Vendor, Category and
+    Rating. The column follows the mouse, the rows stay aligned with the column
+    names and the window keeps its size. A double click on "|" restores the
+    default width. Try it at 100 % and 125 % scaling.
+23. Hidden columns: uncheck each box next to "Columns" at the bottom, then try a
+    right click on the column names: the boxes follow. Use "Reset columns". The
+    bottom row fits in the window.
+24. Close the window, open it again, then restart Renoise: widths and hidden
+    columns are the same.
+25. Description in the list: double-click one, type, press Enter: the list and
+    the detail panel show the new text. Esc cancels. Clicking elsewhere saves.
+    Empty the text and press Enter: the default description is back.

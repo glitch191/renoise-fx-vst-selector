@@ -13,7 +13,8 @@
 
     {
       version = 1,
-      settings = { preferred_format = "VST3" | "VST", <option> = false, ... },
+      settings = { preferred_format = "VST3" | "VST", <option> = false, ...,
+                   columns = <see columns.lua> },
       plugins = {
         [plugin id] = {
           overrides = { vendor, category, sub, secondary, tags, description },
@@ -33,6 +34,7 @@ local guess = require("core.guess")
 local tags_lib = require("core.tags")
 local tag_data = require("core.tag_data")
 local library_lib = require("core.library")
+local columns = require("core.columns")
 
 local M = {}
 
@@ -111,7 +113,7 @@ function M.new_user_data()
     settings = {
       preferred_format = "VST3", show_vendor = false, show_hints = false,
       favorites_only = false, hide_uncategorized = false,
-      open_editor = false, insert_at_end = false,
+      open_editor = false, insert_at_end = false, columns = columns.new(),
     },
     plugins = {},
     usage = {},
@@ -148,6 +150,7 @@ function M.sanitize_user(data)
     clean.settings.preferred_format = "VST"
   end
   if type(data.settings) == "table" then
+    clean.settings.columns = columns.sanitize(data.settings.columns)
     for _, key in ipairs(M.BOOLEAN_SETTINGS) do
       if data.settings[key] == true then
         clean.settings[key] = true
@@ -239,7 +242,8 @@ end
 
 -- Set one editable field of a plugin. Catalog fields (vendor, category,
 -- sub, secondary, tags, description) are stored as overrides, note and
--- rating as plain values. Returns true when the field name is valid.
+-- rating as plain values. An empty description brings the default one back.
+-- Returns true when the field name is valid.
 function M.set_field(user, id, field, value)
   local entry = plugin_entry(user, id)
   if field == "note" then
@@ -252,7 +256,8 @@ function M.set_field(user, id, field, value)
   elseif field == "tags" then
     entry.overrides.tags = clean_tags(value)
   elseif field == "description" then
-    entry.overrides.description = names.trim(value):sub(1, M.MAX_DESCRIPTION)
+    value = names.trim(value):sub(1, M.MAX_DESCRIPTION)
+    entry.overrides.description = (value ~= "") and value or nil
   elseif field ~= "tag" and OVERRIDE_FIELDS[field] then
     entry.overrides[field] = names.trim(value)
   else

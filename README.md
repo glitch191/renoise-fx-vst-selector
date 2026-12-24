@@ -40,6 +40,8 @@ each one does.
 - **Default tags**: about 3400 plugin names from 200 vendors already have a
   precise tag, from a list of 150: "fet compressor", "tape delay", "spring
   reverb", "resonance suppressor"... You can replace it on any plugin.
+- **Columns** of the list that you can resize with the mouse and hide; the
+  layout is remembered.
 - **Editor**: change the category, vendor and description of any
   plugin, add your own note and a rating from 1 to 5 stars. Your edits always
   win over the catalog, and "Reset to catalog" brings the original back.
@@ -133,6 +135,14 @@ Browser...**, or with a key binding (see below).
 - **Filter by tag...** adds a tag to the search as a pill. Pick several to
   combine them.
 - **Insert** on a row inserts that plugin; clicking its name selects it.
+- Drag the right edge of a column name to resize the column; double-click the
+  edge for its default width. The **Columns** check boxes at the bottom, or a
+  right click on the column names, hide and show columns. **Reset columns**
+  restores them all. The last visible
+  column takes the room that is left, so the window keeps its size. The layout
+  is saved with your settings.
+- Double-click a description to edit it in the list: **Enter** saves it,
+  **Esc** cancels.
 - The bottom row rescans plugins, exports and imports your data, sets the
   preferred format (VST3 or VST) and turns vendor names in the context menu
   on or off.
@@ -150,7 +160,8 @@ edits them:
   Type a **New tag** and press Enter, or pick an **Existing tag** (the ones
   you already use come first, then the default ones); repeat for as many as you need. Click a pill to remove that
   tag. **Tag color** changes the color of a tag for every plugin;
-- description (120 characters at most) and your own note.
+- description (120 characters at most; empty it to bring the default one back)
+  and your own note.
 
 Changes are saved at once. **Reset to catalog** drops your edits of the
 catalog fields; your note, rating and own tags are kept. Entries marked "Needs review"
@@ -170,7 +181,7 @@ Your data is stored in two files, outside the tool folder, so that updating the
 tool or Renoise keeps them:
 
 - `com.glitch191.RenoiseFxVstSelecta/userdata.json`: your edits, notes, ratings,
-  usage counters and settings;
+  usage counters and settings, including the layout of the columns;
 - `com.glitch191.PluginTags/tags.json`, the tags file: your own tags, the main
   tags you chose and the tag colors.
 
@@ -259,6 +270,7 @@ tool/                    The tool itself; its content is the .xrnx file
     tags.lua             The user's own tags, colors and tag search
     tag_data.lua         Content of the tags file and changes to it
     tag_transfer.lua     Tags in exports, imports and older data
+    columns.lua          Widths and visibility of the browser columns
     fuzzy.lua            Edit distance used to tolerate typos
     menu_layout.lua      Context menu entries
     library.lua          Default tag of a plugin
